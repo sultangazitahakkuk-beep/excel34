@@ -62,7 +62,7 @@ def on_error(e):
     if isinstance(e, HTTPException):
         return e
     app.logger.exception(e)
-    msg = str(e)[:300] if session.get("user") else "Bir hata oluştu."
+    msg = f"{type(e).__name__}: {str(e)[:300]}" if session.get("user") else "Bir hata oluştu."
     return render_template("error.html", msg=msg), 500
 
 
