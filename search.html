@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}
+<div class="bar"><h2>Arama{% if q %}: “{{ q }}”{% endif %}</h2></div>
+{% if not q %}<p class="mut">Yukarıdaki kutuya aranacak ifadeyi yazın. Türkçe karakter şart değil (ilgun = İLGÜN).</p>{% endif %}
+{% for r in results %}
+  <h3>{{ r.tb.title }} <span class="mut" style="font-size:14px">({{ r.total }} sonuç{% if r.total > r.rows|length %}, ilk {{ r.rows|length }} gösteriliyor — <a href="{{ url_for('sheet_view', i=r.tb.i, q=q) }}">tümü</a>{% endif %})</span></h3>
+  <div class="tw" style="margin-bottom:18px"><table>
+    <tr><th></th>{% for h in r.tb.header %}<th>{{ h }}</th>{% endfor %}</tr>
+    {% for rn, vals, _f in r.rows %}
+    <tr><td><a href="{{ url_for('edit', i=r.tb.i, row=rn) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>
+    {% endfor %}
+  </table></div>
+{% endfor %}
+{% if q and not results %}<p class="mut">Hiçbir sayfada sonuç bulunamadı.</p>{% endif %}
+{% endblock %}

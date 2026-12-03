@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block body %}
+<div class="bar"><h2>{{ tb.title }} — {% if mode == 'add' %}Yeni kayıt{% else %}Kayıt düzelt <span class="mut" style="font-size:14px">(satır {{ row }})</span>{% endif %}</h2></div>
+<form method="post" class="form">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="orig" value="{{ orig }}">
+  <input type="hidden" name="back_q" value="{{ request.args.get('q','') }}">
+  {% for h in tb.header %}
+  {% set j = loop.index0 %}
+  {% set fh = h|lower %}
+  <div>
+    <label for="c{{ j }}">{{ h }}</label>
+    {% if 'açıklama' in fh or 'aciklama' in fh or 'adres' in fh or 'adı soyadı' in fh or 'adi soyadi' in fh or 'adı soyarı' in fh %}
+      <textarea id="c{{ j }}" name="c{{ j }}">{{ values[j] }}</textarea>
+    {% else %}
+      <input type="text" id="c{{ j }}" name="c{{ j }}" value="{{ values[j] }}" {% if j in tb.suggest %}list="dl{{ j }}"{% endif %}>
+    {% endif %}
+    {% if j in tb.suggest %}<datalist id="dl{{ j }}">{% for s in tb.suggest[j] %}<option value="{{ s }}">{% endfor %}</datalist>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="full">
+    <button>{% if mode == 'add' %}Kaydet{% else %}Güncelle{% endif %}</button>
+    <a class="btn sec" href="{{ url_for('sheet_view', i=tb.i) }}">Vazgeç</a>
+  </div>
+</form>{% endblock %}
