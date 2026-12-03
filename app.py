@@ -195,3 +195,11 @@ def edit(i, row):
         return redirect(url_for("sheet_view", i=i, q=request.form.get("back_q", "")))
     return render_template("form.html", tb=tb, values=cur[1], mode="edit", row=row,
                            orig=sheets.row_hash(cur[1]))
+@app.context_processor
+def nav():
+    if session.get("user"):
+        try:
+            return {"nav_sheets": list(enumerate(sheets.titles()))}
+        except Exception:
+            pass
+    return {"nav_sheets": []}
