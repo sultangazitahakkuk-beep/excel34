@@ -30,3 +30,6 @@ th{position:sticky;top:0;background:var(--card);font-size:13px;color:var(--mut);
 .full{grid-column:1/-1;display:flex;gap:8px}
 .login{max-width:340px;margin:12vh auto}
 .mut{color:var(--mut)}
+nav.tabs{display:flex;gap:6px;overflow-x:auto;padding:8px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+nav.tabs a{white-space:nowrap;padding:6px 12px;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--ink)}
+nav.tabs a:hover{border-color:var(--pri);color:var(--pri)}
