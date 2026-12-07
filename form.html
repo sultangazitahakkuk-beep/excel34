@@ -7,6 +7,9 @@
   {% for h in tb.header %}
   {% set j = loop.index0 %}
   {% set fh = h|fold %}
+  {% if linked and j == ad_col %}
+  <input type="hidden" name="c{{ j }}" value="{{ values[j] }}">
+  {% else %}
   <div>
     <label for="c{{ j }}">{{ h }}</label>
     {% if 'sicil' in fh %}
@@ -18,24 +21,27 @@
     {% endif %}
     {% if j in tb.suggest %}<datalist id="dl{{ j }}">{% for s in tb.suggest[j] %}<option value="{{ s }}">{% endfor %}</datalist>{% endif %}
   </div>
+  {% endif %}
   {% endfor %}
 
   {% if linked %}
   <div class="ppl">
-    <div class="ppl-h"><b>Ek kişiler</b> <span class="mut">(aynı kayıtta başka kişi varsa; ilk kişi yukarıdaki alanlarda)</span></div>
+    <div class="ppl-h"><b>Kişiler</b> <span class="mut">— ad soyad, sicil, TC ve vergi no. Bu kişiler <b>{{ tb.header[0] }} <span id="dosya-no">{{ values[0] }}</span></b> numaralı kaçak inşaat dosyasıyla eşleşir. Birden fazla kişi için “+ Kişi ekle”.</span></div>
     <div id="pk-rows">
       {% for a, s, tc, v in people %}
       <div class="pr"><input type="text" class="nm" name="pk_ad" value="{{ a }}" placeholder="Ad soyad"><input type="text" name="pk_sicil" value="{{ s }}" placeholder="Sicil"><input type="text" name="pk_tc" value="{{ tc }}" placeholder="TC kimlik no" inputmode="numeric"><input type="text" name="pk_vergi" value="{{ v }}" placeholder="Vergi no" inputmode="numeric"><button type="button" class="sec pk-del" aria-label="Kişiyi sil">✕</button></div>
       {% endfor %}
     </div>
     <button type="button" class="sec" id="pk-add">+ Kişi ekle</button>
-    <div class="mut" style="font-size:12px;margin-top:6px">Bu kişiler “KİŞİLER” sayfasına, bu kaydın S.N. numarasıyla bağlanarak yazılır.</div>
+    <div class="mut" style="font-size:12px;margin-top:6px">Kişiler “KİŞİLER” sayfasına dosya numarasıyla bağlanarak yazılır; sicili olanlar “SİCİLLER” sayfasına da eklenir.</div>
   </div>
   <script>
   (function(){
     var box=document.getElementById('pk-rows');
     function bind(r){r.querySelector('.pk-del').addEventListener('click',function(){r.remove();});}
     Array.prototype.forEach.call(box.children,bind);
+    var c0=document.getElementById('c0'),dn=document.getElementById('dosya-no');
+    if(c0&&dn){c0.addEventListener('input',function(){dn.textContent=c0.value;});}
     function inp(name,ph,cls,num){var i=document.createElement('input');i.type='text';i.name=name;i.placeholder=ph;if(cls)i.className=cls;if(num)i.inputMode='numeric';return i;}
     document.getElementById('pk-add').addEventListener('click',function(){
       var d=document.createElement('div');d.className='pr';

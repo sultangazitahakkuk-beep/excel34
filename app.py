@@ -156,6 +156,36 @@ def read_people():
     return out
 
 
+def _ad_ok(tb, values):
+    c = finance._cols(tb["header"])
+    return ("ad" not in c) or bool(values[c["ad"]].strip())
+
+
+def _ad_col(tb, linked):
+    return finance._cols(tb["header"]).get("ad") if linked else None
+
+
+def apply_names(tb, values, people):
+    """Kişiler bölümü ana satırdaki ADI SOYARI hücresini belirler (alt alta)."""
+    c = finance._cols(tb["header"])
+    names = [p[0] for p in people if p[0]]
+    if "ad" in c and names:
+        values[c["ad"]] = "\n".join(names)
+    return values
+
+
+def seed_people(tb, vals):
+    """Eski kayıtlarda KİŞİLER satırı yoksa formu mevcut ad(lar)dan hazırla."""
+    c = finance._cols(tb["header"])
+    names = [x.strip() for x in (vals[c["ad"]] if "ad" in c else "").split("\n") if x.strip()]
+
+    def one(k):
+        return vals[c[k]].strip() if k in c else ""
+    if len(names) <= 1:
+        return [(names[0] if names else "", one("sicil"), one("tc"), one("vergi"))]
+    return [(n, "", "", "") for n in names]
+
+
 def sync_siciller(tb, values, people):
     """Kaçak inşaat kaydı kaydedilince kişiyi SİCİLLER sayfasına ekle / boş alanlarını doldur."""
     if not sheets.is_linked(tb["title"]):
@@ -293,16 +323,20 @@ def add(i):
     if request.method == "POST":
         values = read_form(n)
         people = read_people() if linked else []
+        if linked:
+            values = apply_names(tb, values, people)
         sn = values[0].strip()
         err = None
         if not any(values):
             err = "Boş kayıt eklenemez."
+        elif linked and not _ad_ok(tb, values):
+            err = "En az bir kişi (ad soyad) girmelisin."
         elif fin:
             values, err = finance.prepare(tb, values)
         elif linked and sn and sn in {r[1][0].strip() for r in tb["rows"]}:
             err = f"S.N. {sn} bu sayfada zaten var. Ek kişilerin karışmaması için her kayıtta farklı olmalı."
         elif linked and people and not sn:
-            err = "Ek kişi eklemek için S.N. dolu olmalı."
+            err = "Kişileri dosyayla eşleştirmek için S.N. (dosya no) dolu olmalı."
         if not err:
             err = (finance.check_ids(tb, values) or finance.check_people(people)
                    or finance.check_siciller(tb, values))
@@ -313,7 +347,7 @@ def add(i):
             detail = " | ".join(v for v in values if v)
             if linked and people:
                 sheets.save_people(tb["title"], sn, sn, people)
-                detail += " | EK KİŞİLER: " + "; ".join(_pline(p) for p in people)
+                detail += " | KİŞİLER: " + "; ".join(_pline(p) for p in people)
             sync_siciller(tb, values, people)
             sheets.log(session["user"], "EKLE", tb["title"], row, detail)
             flash(f"Kayıt eklendi (satır {row}).", "ok")
@@ -323,10 +357,12 @@ def add(i):
     else:
         values = [""] * n
         values[0] = sheets.next_number(tb)
+        if linked:
+            people = [("", "", "", "")]
         if fin:
             values = finance.prefill(tb, values, request.args, _today())
     return render_template("form.html", tb=tb, values=values, mode="add", row=None,
-                           orig="", linked=linked, people=people)
+                           orig="", linked=linked, people=people, ad_col=_ad_col(tb, linked))
 
 
 @app.route("/sheet/<int:i>/edit/<int:row>", methods=["GET", "POST"])
@@ -346,23 +382,28 @@ def edit(i, row):
     if request.method == "POST":
         values = read_form(n)
         people = read_people() if linked else []
+        if linked:
+            values = apply_names(tb, values, people)
         new_sn = values[0].strip()
         err = None
         if fin:
             values, err = finance.prepare(tb, values)
         elif linked:
             others = {r[1][0].strip() for r in tb["rows"] if r[0] != row}
-            if new_sn and new_sn in others:
+            if not _ad_ok(tb, values):
+                err = "En az bir kişi (ad soyad) girmelisin."
+            elif new_sn and new_sn in others:
                 err = f"S.N. {new_sn} başka bir kayıtta var. Farklı bir numara yaz."
             elif people and not new_sn:
-                err = "Ek kişi için S.N. dolu olmalı."
+                err = "Kişileri dosyayla eşleştirmek için S.N. (dosya no) dolu olmalı."
         if not err:
             err = (finance.check_ids(tb, values) or finance.check_people(people)
                    or finance.check_siciller(tb, values, row))
         if err:
             flash(err, "err")
             return render_template("form.html", tb=tb, values=values, mode="edit", row=row,
-                                   orig=request.form.get("orig", ""), linked=linked, people=people)
+                                   orig=request.form.get("orig", ""), linked=linked, people=people,
+                                   ad_col=_ad_col(tb, linked))
         try:
             changes = sheets.update_row(i, row, values, request.form.get("orig", ""))
         except sheets.Conflict:
@@ -373,7 +414,7 @@ def edit(i, row):
             sheets.save_people(tb["title"], old_sn, new_sn, people)
             sync_siciller(tb, values, people)
             if people != old_people:
-                changes.append("Ek kişiler: " + ("; ".join(_pline(p) for p in people) or "(yok)"))
+                changes.append("Kişiler: " + ("; ".join(_pline(p) for p in people) or "(yok)"))
         if changes:
             sheets.log(session["user"], "DÜZELT", tb["title"], row, " ; ".join(changes))
             flash("Kayıt güncellendi.", "ok")
@@ -383,7 +424,9 @@ def edit(i, row):
             return redirect(url_for("sicil", s=finance.sicil_of(tb, values)))
         return redirect(url_for("sheet_view", i=i, q=request.form.get("back_q", "")))
     return render_template("form.html", tb=tb, values=cur[1], mode="edit", row=row,
-                           orig=sheets.row_hash(cur[1]), linked=linked, people=old_people)
+                           orig=sheets.row_hash(cur[1]), linked=linked,
+                           people=(old_people or seed_people(tb, cur[1])) if linked else [],
+                           ad_col=_ad_col(tb, linked))
 
 
 # ===================== RAPOR (Excel indirme) =====================
@@ -411,7 +454,7 @@ def _cell(v, header):
 
 
 def _fill_sheet(ws, tb, rows, ex=None):
-    headers = list(tb["header"]) + (["EK KİŞİLER"] if ex is not None else [])
+    headers = list(tb["header"]) + (["KİŞİLER (SİCİL / TC)"] if ex is not None else [])
     ws.append(headers)
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")

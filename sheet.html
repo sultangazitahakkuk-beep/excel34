@@ -9,7 +9,7 @@
   <a class="btn" href="{{ url_for('add', i=tb.i) }}">+ Yeni kayıt</a>
 </div>
 <div class="tw"><table>
-  <tr><th></th>{% for h in tb.header %}<th>{{ h }}</th>{% endfor %}{% if extra is not none %}<th>EK KİŞİLER</th>{% endif %}</tr>
+  <tr><th></th>{% for h in tb.header %}<th>{{ h }}</th>{% endfor %}{% if extra is not none %}<th>KİŞİLER (SİCİL / TC)</th>{% endif %}</tr>
   {% for rn, vals, _f in rows %}
   <tr><td><a href="{{ url_for('edit', i=tb.i, row=rn) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}{% if extra is not none %}<td>{{ extra.get(rn, '') }}</td>{% endif %}</tr>
   {% else %}

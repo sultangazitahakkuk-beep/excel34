@@ -74,3 +74,10 @@ python -m flask --app app run
 - SİCİLLER'de aynı sicil iki kez olamaz; TC 11, vergi no 10 haneli olmalı.
 - Sicil kartında artık o sicile bağlı **kaçak inşaat kayıtları** (ana satır veya ek kişi olarak) da görünür; Düzelt linkiyle kayda gidilir.
 - Borç / ödeme kaydında ad boşsa SİCİLLER'den doldurulur.
+
+## Kişiler ↔ kaçak inşaat dosya numarası
+- K.İNŞAAT formunda tek **Kişiler** bölümü var: her kişi için ad soyad, sicil, TC kimlik no, vergi no. Tek kişi de olsa, birden fazla kişi de olsa aynı yerden girilir.
+- Kişiler **KİŞİLER** sayfasına dosya numarasıyla (S.N.) bağlanarak yazılır; ana satırdaki ADI SOYARI hücresi kişilerden otomatik doldurulur (alt alta).
+- Eski kayıtlar düzeltilirken, KİŞİLER'de satırı yoksa mevcut ad forma hazır gelir; sicil ve TC eklenip kaydedilir.
+- Sicili olan kişiler SİCİLLER sayfasına da eklenir. Sicil kartında o kişinin kaçak inşaat dosyası (ve borç/ödemesi) görünür.
+- Dosya numarası (S.N.) her kayıtta farklı olmalı; kişisiz kayıt kaydedilmez.
