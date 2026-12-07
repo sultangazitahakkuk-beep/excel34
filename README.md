@@ -81,3 +81,8 @@ python -m flask --app app run
 - Eski kayıtlar düzeltilirken, KİŞİLER'de satırı yoksa mevcut ad forma hazır gelir; sicil ve TC eklenip kaydedilir.
 - Sicili olan kişiler SİCİLLER sayfasına da eklenir. Sicil kartında o kişinin kaçak inşaat dosyası (ve borç/ödemesi) görünür.
 - Dosya numarası (S.N.) her kayıtta farklı olmalı; kişisiz kayıt kaydedilmez.
+
+## Görüntüle ve Geri
+- Listelerde, aramada ve sicil kartında her kaydın yanında **Görüntüle · Düzelt** linkleri var.
+- **Görüntüle**: kaydın bütün alanlarını okunur şekilde gösterir; kaçak inşaat dosyasında kişileri (sicil, TC, vergi no) ve her kişinin kalan borcunu da listeler. Sicile tıklayınca sicil kartı açılır.
+- **← Geri** (görüntüle sayfasında) ve **Vazgeç / Kaydet** (düzelt sayfasında) seni geldiğin yere, aynı arama sonucu ya da aynı sayfaya döndürür; aramayı yeniden yapman gerekmez.

@@ -13,7 +13,7 @@
   <div class="tw" style="margin-bottom:18px"><table>
     <tr><th></th>{% for h in r.tb.header %}<th>{{ h }}</th>{% endfor %}{% if r.extra is not none %}<th>KİŞİLER (SİCİL / TC)</th>{% endif %}</tr>
     {% for rn, vals, _f in r.rows %}
-    <tr><td><a href="{{ url_for('edit', i=r.tb.i, row=rn) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}{% if r.extra is not none %}<td>{{ r.extra.get(rn, '') }}</td>{% endif %}</tr>
+    <tr><td class="act"><a href="{{ url_for('view', i=r.tb.i, row=rn, back=here) }}">Görüntüle</a> · <a href="{{ url_for('edit', i=r.tb.i, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}{% if r.extra is not none %}<td>{{ r.extra.get(rn, '') }}</td>{% endif %}</tr>
     {% endfor %}
   </table></div>
 {% endfor %}

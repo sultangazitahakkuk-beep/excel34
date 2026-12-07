@@ -4,6 +4,7 @@
   <input type="hidden" name="csrf" value="{{ csrf_token() }}">
   <input type="hidden" name="orig" value="{{ orig }}">
   <input type="hidden" name="back_q" value="{{ request.args.get('q','') }}">
+  <input type="hidden" name="back" value="{{ back or '' }}">
   {% for h in tb.header %}
   {% set j = loop.index0 %}
   {% set fh = h|fold %}
@@ -56,6 +57,6 @@
 
   <div class="full">
     <button>{% if mode == 'add' %}Kaydet{% else %}Güncelle{% endif %}</button>
-    <a class="btn sec" href="{{ url_for('sheet_view', i=tb.i) }}">Vazgeç</a>
+    <a class="btn sec" href="{{ back or url_for('sheet_view', i=tb.i) }}">Vazgeç</a>
   </div>
 </form>{% endblock %}

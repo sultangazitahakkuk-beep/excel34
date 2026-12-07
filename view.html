@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block body %}
+<div class="bar">
+  <h2>{{ tb.title }} <span class="mut" style="font-size:14px">kayıt (satır {{ row }})</span></h2>
+  <a class="btn sec" href="{{ back or url_for('sheet_view', i=tb.i) }}">← Geri</a>
+  <a class="btn" href="{{ url_for('edit', i=tb.i, row=row, back=back or None) }}">Düzelt</a>
+</div>
+<div class="dl">
+  {% for h, v in fields %}<div><div class="k">{{ h }}</div><div class="v">{{ v }}</div></div>{% endfor %}
+</div>
+{% if linked %}
+<h3>Kişiler</h3>
+{% if persons %}
+<div class="tw" style="margin-bottom:14px"><table>
+  <tr><th>ADI SOYADI</th><th>SİCİL</th><th>TC KİMLİK NO</th><th>VERGİ NO</th><th>KALAN BORÇ</th></tr>
+  {% for p in persons %}
+  <tr><td>{{ p.ad }}</td>
+      <td>{% if p.sicil %}<a href="{{ url_for('sicil', s=p.sicil) }}">{{ p.sicil }}</a>{% endif %}</td>
+      <td>{{ p.tc }}</td><td>{{ p.vergi }}</td>
+      <td>{% if p.kalan is not none %}<b>{{ p.kalan|tl }}</b>{% endif %}</td></tr>
+  {% endfor %}
+</table></div>
+{% else %}<p class="mut">Bu dosyada sicil / TC kayıtlı kişi yok. Düzelt'ten ekleyebilirsin.</p>{% endif %}
+{% elif sicils %}
+<h3>Sicil</h3>
+<div class="tw" style="margin-bottom:14px"><table>
+  <tr><th>SİCİL</th><th>KALAN BORÇ</th></tr>
+  {% for s in sicils %}<tr><td><a href="{{ url_for('sicil', s=s.sicil) }}">{{ s.sicil }}</a></td><td>{% if s.kalan is not none %}<b>{{ s.kalan|tl }}</b>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% endif %}
+{% endblock %}

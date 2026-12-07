@@ -156,6 +156,17 @@ def read_people():
     return out
 
 
+def safe_back(v):
+    """Geri dönüş adresi yalnızca sitenin kendi içinden (/...) olabilir."""
+    v = (v or "").strip()
+    return v if v.startswith("/") and not v.startswith("//") and "\\" not in v else ""
+
+
+@app.context_processor
+def ctx_here():
+    return {"here": request.full_path.rstrip("?")}
+
+
 def _ad_ok(tb, values):
     c = finance._cols(tb["header"])
     return ("ad" not in c) or bool(values[c["ad"]].strip())
@@ -365,6 +376,38 @@ def add(i):
                            orig="", linked=linked, people=people, ad_col=_ad_col(tb, linked))
 
 
+@app.route("/sheet/<int:i>/view/<int:row>")
+@login_required
+def view(i, row):
+    tb = sheets.get_table(i)
+    if not tb:
+        abort(404)
+    cur = next((r for r in tb["rows"] if r[0] == row), None)
+    if not cur:
+        abort(404)
+    back = safe_back(request.args.get("back"))
+    c = finance._cols(tb["header"])
+    fields = [(h, v) for h, v in zip(tb["header"], cur[1]) if v.strip()]
+    linked = sheets.is_linked(tb["title"])
+    persons, sicils = [], []
+    by = {}
+    try:
+        by = finance.summary()["by"]
+    except Exception as e:
+        app.logger.exception(e)
+    if linked:
+        for a, sc, tc, vg in people_of(tb, cur[1][0].strip()):
+            e = by.get(finance.skey(sc)) if sc else None
+            persons.append({"ad": a, "sicil": sc, "tc": tc, "vergi": vg,
+                            "kalan": e["kalan"] if e else None})
+    elif "sicil" in c:
+        for sc in finance.split_sicil(cur[1][c["sicil"]]):
+            e = by.get(finance.skey(sc))
+            sicils.append({"sicil": sc, "kalan": e["kalan"] if e else None})
+    return render_template("view.html", tb=tb, row=row, fields=fields, linked=linked,
+                           persons=persons, sicils=sicils, back=back)
+
+
 @app.route("/sheet/<int:i>/edit/<int:row>", methods=["GET", "POST"])
 @login_required
 def edit(i, row):
@@ -379,6 +422,7 @@ def edit(i, row):
     fin = finance.is_finance(tb["title"])
     old_sn = cur[1][0].strip()
     old_people = people_of(tb, old_sn) if linked else []
+    back = safe_back(request.values.get("back"))
     if request.method == "POST":
         values = read_form(n)
         people = read_people() if linked else []
@@ -403,13 +447,13 @@ def edit(i, row):
             flash(err, "err")
             return render_template("form.html", tb=tb, values=values, mode="edit", row=row,
                                    orig=request.form.get("orig", ""), linked=linked, people=people,
-                                   ad_col=_ad_col(tb, linked))
+                                   ad_col=_ad_col(tb, linked), back=back)
         try:
             changes = sheets.update_row(i, row, values, request.form.get("orig", ""))
         except sheets.Conflict:
             flash("Bu kayıt siz düzeltirken başka biri tarafından değiştirilmiş. "
                   "Güncel hali yüklendi, değişikliği tekrar yapın.", "err")
-            return redirect(url_for("edit", i=i, row=row))
+            return redirect(url_for("edit", i=i, row=row, back=back or None))
         if linked:
             sheets.save_people(tb["title"], old_sn, new_sn, people)
             sync_siciller(tb, values, people)
@@ -420,13 +464,15 @@ def edit(i, row):
             flash("Kayıt güncellendi.", "ok")
         else:
             flash("Değişiklik yapılmadı.", "ok")
+        if back:
+            return redirect(back)
         if fin:
             return redirect(url_for("sicil", s=finance.sicil_of(tb, values)))
         return redirect(url_for("sheet_view", i=i, q=request.form.get("back_q", "")))
     return render_template("form.html", tb=tb, values=cur[1], mode="edit", row=row,
                            orig=sheets.row_hash(cur[1]), linked=linked,
                            people=(old_people or seed_people(tb, cur[1])) if linked else [],
-                           ad_col=_ad_col(tb, linked))
+                           ad_col=_ad_col(tb, linked), back=back)
 
 
 # ===================== RAPOR (Excel indirme) =====================
