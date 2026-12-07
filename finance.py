@@ -21,31 +21,9 @@ def tl(d):
     return s.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def split_sicil(v):
-    return [x for x in re.split(r"[\s,;/]+", str(v)) if x.strip()]
-
-
-def skey(v):
-    return fold(str(v).strip())
-
-
-def _cols(header):
-    d = {}
-    for j, h in enumerate(header):
-        f = fold(h).strip()
-        if "sicil" in f and "sicil" not in d:
-            d["sicil"] = j
-        elif "adi" in f and ("soyad" in f or "soyar" in f) and "ad" not in d:
-            d["ad"] = j
-        elif f == "tutar" and "tutar" not in d:
-            d["tutar"] = j
-        elif f == "tarih" and "tarih" not in d:
-            d["tarih"] = j
-        elif (re.search(r"\btc\b", f) or "kimlik" in f) and "tc" not in d:
-            d["tc"] = j
-        elif ("vergi" in f or re.search(r"\bvkn\b", f)) and "vergi" not in d:
-            d["vergi"] = j
-    return d
+split_sicil = sheets.split_sicil
+skey = sheets.skey
+_cols = sheets.colmap
 
 
 def people_index():
@@ -194,4 +172,65 @@ def check_people(people):
             return _TC_MSG
         if vg and _bad_ids(vg, r"\d{10,11}"):
             return _VN_MSG
+    return None
+
+
+def collect_for_siciller():
+    """K.İNŞAAT (ek kişi destekli sayfalar) ve KİŞİLER sayfalarındaki sicil, ad, TC, vergi no."""
+    items = []
+    for i, _t in enumerate(sheets.titles()):
+        tb = sheets.get_table(i)
+        sf = fold(tb["title"].strip())
+        if not (sheets.is_linked(tb["title"]) or sf == "kisiler"):
+            continue
+        c = _cols(tb["header"])
+        if "sicil" not in c:
+            continue
+        for _rn, vals, _f in tb["rows"]:
+            sl = split_sicil(vals[c["sicil"]])
+
+            def g(k):
+                return vals[c[k]].strip().replace("\n", " / ") if k in c and len(sl) == 1 else ""
+            for s in sl:
+                items.append((s, g("ad"), g("tc"), g("vergi")))
+    return items
+
+
+def linked_records(key):
+    """Bu sicile ait kaçak inşaat kayıtları (ana satır sicili veya ek kişi olarak)."""
+    g = sheets.people_groups()
+    ek = {k for k, ps in g.items() if any(p[2] and skey(p[2]) == key for p in ps)}
+    out = []
+    for i, _t in enumerate(sheets.titles()):
+        tb = sheets.get_table(i)
+        if not sheets.is_linked(tb["title"]):
+            continue
+        c = _cols(tb["header"])
+        sf = fold(tb["title"].strip())
+        rows = []
+        for rn, vals, _f in tb["rows"]:
+            main = "sicil" in c and key in [skey(x) for x in split_sicil(vals[c["sicil"]])]
+            sn = vals[0].strip()
+            if main or (sn and (sf, sn) in ek):
+                rows.append((rn, vals))
+        if rows:
+            out.append({"tb": tb, "rows": rows})
+    return out
+
+
+def check_siciller(tb, values, row=None):
+    """SİCİLLER sayfasında sicil boş olamaz ve tekrar edemez."""
+    if fold(tb["title"].strip()) != "siciller":
+        return None
+    c = _cols(tb["header"])
+    if "sicil" not in c:
+        return None
+    s = values[c["sicil"]].strip()
+    if not s:
+        return "Sicil boş olamaz."
+    if len(split_sicil(s)) > 1:
+        return "Tek sicil yaz. Her kişi ayrı satırda olmalı."
+    for rn, vals, _f in tb["rows"]:
+        if rn != row and skey(vals[c["sicil"]]) == skey(s):
+            return f"Sicil {s} zaten kayıtlı (satır {rn})."
     return None

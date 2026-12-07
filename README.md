@@ -66,3 +66,11 @@ python -m flask --app app run
 - Ek kişiler (KİŞİLER sayfası) için forma TC ve vergi no alanları eklendi. Eski 4 sütunlu KİŞİLER sayfasına başlıklar ilk kullanımda kendiliğinden eklenir.
 - Üstteki arama kutusu ve ana sayfadaki sorgu kutusu sicil, isim, TC veya vergi no ile arar. Eşleşen kişinin sicil kartı (borç, ödeme, kalan) arama sonucunun en üstünde görünür.
 - Kayıtta TC 11 haneli, vergi no 10 (şahıs için 11) haneli rakam olmalı; yanlışsa uyarır. Bir hücrede birden fazla numara virgülle ayrılabilir.
+
+## SİCİLLER sayfası (kişi kayıt defteri)
+- Google E-Tablo'da **SİCİLLER** sayfası kendiliğinden açılır: SİCİL, ADI SOYADI, TC KİMLİK NO, VERGİ NO.
+- Ana sayfadaki **"SİCİLLER listesini kaçak inşaat kayıtlarından oluştur / güncelle"** düğmesi, K.İNŞAAT ve KİŞİLER'deki sicilleri (ad, TC, vergi no ile) bu sayfaya toplar. İstediğin kadar tekrar basılabilir: eksik sicilleri ekler, mevcut dolu bilgiyi ezmez.
+- K.İNŞAAT'ta yeni kayıt eklenince / düzeltilince kişi (ve ek kişiler) SİCİLLER'e kendiliğinden eklenir, boş TC / vergi no alanları tamamlanır.
+- SİCİLLER'de aynı sicil iki kez olamaz; TC 11, vergi no 10 haneli olmalı.
+- Sicil kartında artık o sicile bağlı **kaçak inşaat kayıtları** (ana satır veya ek kişi olarak) da görünür; Düzelt linkiyle kayda gidilir.
+- Borç / ödeme kaydında ad boşsa SİCİLLER'den doldurulur.

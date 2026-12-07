@@ -330,6 +330,7 @@ def save_people(title, old_sn, new_sn, persons):
 FINANCE_SHEETS = {
     "BORÇLAR": ["SİCİL", "ADI SOYADI", "BORÇ TÜRÜ", "TARİH", "K.NO./AÇIKLAMA", "TUTAR"],
     "ÖDEMELER": ["SİCİL", "ADI SOYADI", "TARİH", "MAKBUZ NO", "AÇIKLAMA", "TUTAR"],
+    "SİCİLLER": ["SİCİL", "ADI SOYADI", "TC KİMLİK NO", "VERGİ NO"],
 }
 FIN_KEYS = {fold(t) for t in FINANCE_SHEETS}
 DEFAULT_BORC_TURU = ["Kaçak inşaat cezası", "İdari para cezası", "Emlak vergisi",
@@ -396,3 +397,87 @@ def to_dec(v):
     except InvalidOperation:
         return None
     return -d if neg else d
+
+
+# ---------- SİCİLLER (kişi kayıt defteri: sicil + ad + TC + vergi no) ----------
+def split_sicil(v):
+    return [x for x in re.split(r"[\s,;/]+", str(v)) if x.strip()]
+
+
+def skey(v):
+    return fold(str(v).strip())
+
+
+def colmap(header):
+    """Başlıklardan sütun yerlerini bul: sicil, ad, tutar, tarih, tc, vergi."""
+    d = {}
+    for j, h in enumerate(header):
+        f = fold(h).strip()
+        if "sicil" in f and "sicil" not in d:
+            d["sicil"] = j
+        elif "adi" in f and ("soyad" in f or "soyar" in f) and "ad" not in d:
+            d["ad"] = j
+        elif f == "tutar" and "tutar" not in d:
+            d["tutar"] = j
+        elif f == "tarih" and "tarih" not in d:
+            d["tarih"] = j
+        elif (re.search(r"\btc\b", f) or "kimlik" in f) and "tc" not in d:
+            d["tc"] = j
+        elif ("vergi" in f or re.search(r"\bvkn\b", f)) and "vergi" not in d:
+            d["vergi"] = j
+    return d
+
+
+@_locked
+def upsert_people(people):
+    """people: [(sicil, ad, tc, vergi)]. SİCİLLER'de yoksa ekler; varsa yalnızca BOŞ alanları doldurur
+    (dolu bilgiyi ezmez). (eklenen, güncellenen) döner."""
+    i = find_sheet("siciller")
+    if i is None:
+        return 0, 0
+    tb = get_table(i, fresh=True)
+    ws = worksheets()[i]
+    cm = colmap(tb["header"])
+    if "sicil" not in cm:
+        return 0, 0
+    n = len(tb["header"])
+    by_key = {}
+    for rn, vals, _f in tb["rows"]:
+        for sc in split_sicil(vals[cm["sicil"]]):
+            by_key.setdefault(skey(sc), (rn, list(vals)))
+    upd, appends = {}, []
+    for sicil, ad, tc, vg in people:
+        sicil = str(sicil).strip()
+        if not sicil:
+            continue
+        k = skey(sicil)
+        if k in by_key:
+            rn, row = by_key[k]
+        else:
+            rn, row = None, [""] * n
+            row[cm["sicil"]] = sicil
+            by_key[k] = (None, row)
+            appends.append(row)
+        changed = False
+        for key, val in (("ad", ad), ("tc", tc), ("vergi", vg)):
+            val = str(val).strip()
+            if key in cm and val and not row[cm[key]].strip():
+                row[cm[key]] = val
+                changed = True
+        if rn is not None and changed:
+            upd[rn] = row
+    data = []
+    last = col_letter(n - 1)
+    for rn, row in upd.items():
+        data.append({"range": f"A{rn}:{last}{rn}", "values": [_prep(row, tb["header"])]})
+    if appends:
+        start = max([r[0] for r in tb["rows"]], default=tb["hr"]) + 1
+        end = start + len(appends) - 1
+        if end > ws.row_count:
+            ws.add_rows(max(10, end - ws.row_count))
+        data.append({"range": f"A{start}:{last}{end}",
+                     "values": [_prep(r, tb["header"]) for r in appends]})
+    if data:
+        ws.batch_update(data, value_input_option="USER_ENTERED")
+    invalidate(i)
+    return len(appends), len(upd)

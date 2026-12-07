@@ -156,6 +156,29 @@ def read_people():
     return out
 
 
+def sync_siciller(tb, values, people):
+    """Kaçak inşaat kaydı kaydedilince kişiyi SİCİLLER sayfasına ekle / boş alanlarını doldur."""
+    if not sheets.is_linked(tb["title"]):
+        return
+    try:
+        c = finance._cols(tb["header"])
+        items = []
+        if "sicil" in c:
+            sl = finance.split_sicil(values[c["sicil"]])
+
+            def one(k):
+                return values[c[k]].strip().replace("\n", " / ") if k in c and len(sl) == 1 else ""
+            for sc in sl:
+                items.append((sc, one("ad"), one("tc"), one("vergi")))
+        for a, sc, tc, vg in people:
+            if sc:
+                items.append((sc, a, tc, vg))
+        if items:
+            sheets.upsert_people(items)
+    except Exception as e:
+        app.logger.exception(e)
+
+
 def _hit(q, r, ex):
     extra = sheets.fold(ex.get(r[0], "")) if ex else ""
     return sheets.match(q, r[2] + " " + extra)
@@ -176,7 +199,8 @@ def index():
                      key=lambda e: -e["kalan"])[:10]
     except Exception as e:
         app.logger.exception(e)
-    return render_template("index.html", cards=cards, fin=fin, top=top)
+    return render_template("index.html", cards=cards, fin=fin, top=top,
+                           sic_i=sheets.find_sheet("siciller"))
 
 
 @app.route("/sicil")
@@ -194,7 +218,8 @@ def sicil():
                                  "borclar": [], "odemeler": []})
         e["tc"] = ", ".join(pidx.get(key, {}).get("tc", []))
         e["vergi"] = ", ".join(pidx.get(key, {}).get("vergi", []))
-        return render_template("sicil.html", mode="card", e=e, fin=fin, q=q)
+        return render_template("sicil.html", mode="card", e=e, fin=fin, q=q,
+                               recs=finance.linked_records(key), sic_i=sheets.find_sheet("siciller"))
     cands = finance.find_candidates(q, fin)
     if len(cands) == 1:
         return redirect(url_for("sicil", s=cands[0]["sicil"]))
@@ -279,7 +304,8 @@ def add(i):
         elif linked and people and not sn:
             err = "Ek kişi eklemek için S.N. dolu olmalı."
         if not err:
-            err = finance.check_ids(tb, values) or finance.check_people(people)
+            err = (finance.check_ids(tb, values) or finance.check_people(people)
+                   or finance.check_siciller(tb, values))
         if err:
             flash(err, "err")
         else:
@@ -288,6 +314,7 @@ def add(i):
             if linked and people:
                 sheets.save_people(tb["title"], sn, sn, people)
                 detail += " | EK KİŞİLER: " + "; ".join(_pline(p) for p in people)
+            sync_siciller(tb, values, people)
             sheets.log(session["user"], "EKLE", tb["title"], row, detail)
             flash(f"Kayıt eklendi (satır {row}).", "ok")
             if fin:
@@ -330,7 +357,8 @@ def edit(i, row):
             elif people and not new_sn:
                 err = "Ek kişi için S.N. dolu olmalı."
         if not err:
-            err = finance.check_ids(tb, values) or finance.check_people(people)
+            err = (finance.check_ids(tb, values) or finance.check_people(people)
+                   or finance.check_siciller(tb, values, row))
         if err:
             flash(err, "err")
             return render_template("form.html", tb=tb, values=values, mode="edit", row=row,
@@ -343,6 +371,7 @@ def edit(i, row):
             return redirect(url_for("edit", i=i, row=row))
         if linked:
             sheets.save_people(tb["title"], old_sn, new_sn, people)
+            sync_siciller(tb, values, people)
             if people != old_people:
                 changes.append("Ek kişiler: " + ("; ".join(_pline(p) for p in people) or "(yok)"))
         if changes:
@@ -478,3 +507,16 @@ def rapor_kalan():
     ws.freeze_panes = "A2"
     sheets.log(session["user"], "RAPOR", "KALAN BORÇ", "", f"{len(fin['by'])} sicil")
     return _xlsx_response(wb, f"kalan-borc-{_today()}.xlsx")
+
+
+@app.route("/siciller/olustur", methods=["POST"])
+@login_required
+def siciller_olustur():
+    if sheets.find_sheet("siciller") is None:
+        flash("SİCİLLER sayfası bulunamadı. Sayfayı yenileyip tekrar dene.", "err")
+        return redirect(url_for("index"))
+    items = finance.collect_for_siciller()
+    added, updated = sheets.upsert_people(items)
+    sheets.log(session["user"], "SİCİL LİSTESİ", "SİCİLLER", "", f"{added} eklendi, {updated} güncellendi")
+    flash(f"SİCİLLER güncellendi: {added} yeni sicil eklendi, {updated} kayıt tamamlandı.", "ok")
+    return redirect(url_for("index"))
