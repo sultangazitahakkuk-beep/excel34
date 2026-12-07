@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block body %}
+<div class="bar"><h2>Raporlar (Excel)</h2></div>
+<div class="card" style="margin-bottom:14px">
+  <h3>Tüm sayfalar</h3>
+  <div class="n">Her sayfa, bir Excel dosyasında ayrı sekme olarak iner.</div>
+  <a class="btn" href="{{ url_for('rapor_hepsi') }}">⬇ Hepsini tek Excel indir</a>
+</div>
+<div class="card" style="margin-bottom:14px">
+  <h3>Kalan borç</h3>
+  <div class="n">Sicil bazında toplam borç, ödeme ve kalan.</div>
+  <a class="btn" href="{{ url_for('rapor_kalan') }}">⬇ Kalan borç Excel</a>
+</div>
+<div class="grid">
+{% for c in cards %}
+  <div class="card">
+    <h3>{{ c.title }}</h3>
+    <div class="act"><a class="btn sec" href="{{ url_for('rapor_tek', i=c.i) }}">⬇ Excel indir</a></div>
+  </div>
+{% endfor %}
+</div>
+<p class="mut" style="margin-top:14px">İpucu: bir sayfada arama yapıp o sayfanın üstündeki “⬇ Excel” düğmesine basarsan sadece filtrelenmiş satırlar iner.</p>
+{% endblock %}

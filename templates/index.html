@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% block body %}
+{% if fin %}
+<div class="bar"><h2>Borç ve ödeme özeti</h2><a class="btn sec" href="{{ url_for('rapor_kalan') }}">⬇ Kalan borç Excel</a></div>
+<div class="grid" style="margin-bottom:14px">
+  <div class="card"><div class="n">Toplam borç</div><h3>{{ fin.borc|tl }} ₺</h3></div>
+  <div class="card"><div class="n">Toplam ödeme</div><h3>{{ fin.odeme|tl }} ₺</h3></div>
+  <div class="card"><div class="n">Kalan</div><h3 style="color:var(--err)">{{ fin.kalan|tl }} ₺</h3></div>
+</div>
+{% if fin.bad %}<div class="flash err">{{ fin.bad }} kayıtta tutar okunamadı, toplama 0 olarak girdi. BORÇLAR / ÖDEMELER sayfalarında TUTAR sütununu kontrol et.</div>{% endif %}
+<form action="{{ url_for('sicil') }}" method="get" class="bar" style="margin-bottom:14px">
+  <input type="search" name="s" placeholder="Sicil, isim, TC veya vergi no yaz (borç ve kalanı gör)" style="flex:1;min-width:200px">
+  <button>Sorgula</button>
+  {% if fin.ib is not none %}<a class="btn sec" href="{{ url_for('add', i=fin.ib) }}">+ Borç</a>{% endif %}
+  {% if fin.io is not none %}<a class="btn sec" href="{{ url_for('add', i=fin.io) }}">+ Ödeme</a>{% endif %}
+</form>
+{% if top %}
+<h3>Kalan borcu en yüksek 10 sicil</h3>
+<div class="tw" style="margin-bottom:18px"><table>
+  <tr><th>SİCİL</th><th>ADI SOYADI</th><th>BORÇ</th><th>ÖDEME</th><th>KALAN</th></tr>
+  {% for e in top %}
+  <tr><td><a href="{{ url_for('sicil', s=e.sicil) }}">{{ e.sicil or '(sicilsiz)' }}</a></td><td>{{ e.ad }}</td><td>{{ e.borc|tl }}</td><td>{{ e.odeme|tl }}</td><td><b>{{ e.kalan|tl }}</b></td></tr>
+  {% endfor %}
+</table></div>
+{% endif %}
+{% endif %}
+<div class="bar"><h2>Kayıt defterleri</h2></div>
+<div class="grid">
+{% for c in cards %}
+  <div class="card">
+    <h3>{{ c.title }}</h3>
+    <div class="n">{{ c.count }} kayıt</div>
+    <div class="act">
+      <a class="btn" href="{{ url_for('sheet_view', i=c.i) }}">Listele / Ara</a>
+      <a class="btn sec" href="{{ url_for('add', i=c.i) }}">+ Yeni kayıt</a>
+    </div>
+  </div>
+{% endfor %}
+</div>{% endblock %}
