@@ -1,8 +1,0 @@
-{% extends "base.html" %}{% block body %}
-<form class="card login" method="post">
-  <h2>Giriş</h2>
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <p><input type="text" name="username" placeholder="Kullanıcı adı" autofocus required></p>
-  <p><input type="password" name="password" placeholder="Şifre" required></p>
-  <button style="width:100%">Giriş yap</button>
-</form>{% endblock %}
