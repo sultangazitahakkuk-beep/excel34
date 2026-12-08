@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: kacak-insaat-web
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # Tek worker: önbellek tutarlı kalsın
+    startCommand: gunicorn app:app --workers 1 --threads 4 --timeout 120
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SHEET_ID
+        sync: false
+      - key: GOOGLE_CREDENTIALS_JSON
+        sync: false
+      - key: APP_USERS
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: CRON_TOKEN
+        sync: false

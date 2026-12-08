@@ -1,0 +1,509 @@
+"""Google Sheets katmanı: okuma (önbellekli), ekleme, düzeltme, log."""
+import os, json, time, threading, hashlib, re, datetime
+from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo
+
+import gspread
+from gspread.utils import rowcol_to_a1
+from google.oauth2.service_account import Credentials
+
+SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+TTL = int(os.getenv("CACHE_TTL", "60"))
+LOG_TITLE = "_LOG"
+TZ = ZoneInfo("Europe/Istanbul")
+
+_TR = str.maketrans("çğıöşüâîû", "cgiosuaiu")
+
+
+def fold(s):
+    """Türkçe harfleri sadeleştir: 'İLGÜN' -> 'ilgun' (aramada ilgun yazınca bulunsun)."""
+    s = str(s).replace("İ", "i").replace("I", "ı").lower()
+    return s.translate(_TR)
+
+
+# Başlık satırı hangi satırda? (sayfa adı -> satır no). Listede yoksa 1.
+HEADER_ROW = {
+    "gop odeme": 1,
+    "id. para c.": 2,
+    "ka.kanunu": 1,
+    "k.insaat.": 1,
+    "otopark": 2,
+    "emlak ver.": 1,
+    "k.ins.par.": 2,
+    "ecrimsil": 2,
+    "arac haciz": 3,
+}
+
+_lock = threading.RLock()
+_book = None
+_ws_cache = {"t": 0, "list": []}
+_tables = {}
+_people = {"t": 0, "g": {}}
+_write_lock = threading.Lock()
+
+
+class Conflict(Exception):
+    """Kayıt, siz düzeltirken başkası tarafından değiştirilmiş."""
+
+
+def book():
+    global _book
+    if _book is None:
+        info = json.loads(os.environ["GOOGLE_CREDENTIALS_JSON"])
+        creds = Credentials.from_service_account_info(info, scopes=SCOPES)
+        _book = gspread.authorize(creds).open_by_key(os.environ["SHEET_ID"])
+    return _book
+
+
+def worksheets():
+    with _lock:
+        if not _ws_cache["list"] or time.time() - _ws_cache["t"] > 300:
+            _ws_cache["list"] = _ensure_finance([w for w in book().worksheets() if not w.title.startswith("_")])
+            _ws_cache["t"] = time.time()
+        return _ws_cache["list"]
+
+
+def titles():
+    return [w.title.strip() for w in worksheets()]
+
+
+def col_letter(j):
+    return rowcol_to_a1(1, j + 1)[:-1]
+
+
+def row_hash(vals):
+    return hashlib.sha1("\x1f".join(str(v).strip() for v in vals).encode()).hexdigest()
+
+
+def get_table(i, fresh=False):
+    wl = worksheets()
+    if i < 0 or i >= len(wl):
+        return None
+    ws = wl[i]
+    with _lock:
+        c = _tables.get(i)
+        if c and not fresh and time.time() - c["t"] < TTL:
+            return c
+
+    values = ws.get_all_values()
+    hr = HEADER_ROW.get(fold(ws.title.strip()), 1)
+    raw = values[hr - 1] if len(values) >= hr else []
+    data = values[hr:]
+
+    last = 0
+    for j, h in enumerate(raw):
+        if h.strip():
+            last = max(last, j + 1)
+    for r in data:
+        for j in range(len(r) - 1, -1, -1):
+            if str(r[j]).strip():
+                last = max(last, j + 1)
+                break
+    last = max(last, 1)
+
+    header = []
+    for j in range(last):
+        h = (raw[j] if j < len(raw) else "").replace("\n", " ").strip()
+        header.append(h or f"Sütun {col_letter(j)}")
+
+    rows = []
+    for k, r in enumerate(data):
+        r = (list(r) + [""] * last)[:last]
+        if any(str(x).strip() for x in r):
+            rows.append((hr + 1 + k, r, fold(" ".join(r))))
+
+    suggest = {}
+    for j, h in enumerate(header):
+        fh = fold(h)
+        if "durum" in fh or "mahalle" in fh or "borc turu" in fh:
+            vals = {r[1][j].strip() for r in rows if r[1][j].strip()}
+            if "borc turu" in fh:
+                vals |= set(DEFAULT_BORC_TURU)
+            vals = sorted(vals)
+            if 0 < len(vals) <= 60:
+                suggest[j] = vals
+
+    table = {"t": time.time(), "i": i, "title": ws.title.strip(), "hr": hr,
+             "header": header, "rows": rows, "suggest": suggest}
+    with _lock:
+        _tables[i] = table
+    return table
+
+
+def invalidate(i=None):
+    with _lock:
+        _people["t"] = 0
+        if i is None:
+            _tables.clear()
+            _ws_cache["list"] = []
+        else:
+            _tables.pop(i, None)
+
+
+def match(query, folded_text):
+    terms = fold(query).split()
+    return all(t in folded_text for t in terms)
+
+
+def next_number(tb):
+    h = fold(tb["header"][0]).strip(" :.")
+    if h not in ("no", "s.no", "s.n", "sira"):
+        return ""
+    nums = []
+    for _, r, _f in tb["rows"]:
+        try:
+            nums.append(int(float(str(r[0]).replace(",", "."))))
+        except ValueError:
+            pass
+    return str(max(nums) + 1) if nums else "1"
+
+
+_ID_COL = re.compile(r"\btc\b|kimlik|vergi no|sicil|evrak")
+
+
+def _prep(values, header, numeric=()):
+    out = []
+    for j, (v, h) in enumerate(zip(values, header)):
+        v = str(v).strip()
+        if j in numeric:
+            d = to_dec(v)
+            if d is not None:
+                out.append(float(d) if d % 1 else int(d))  # sayı olarak yaz: yerel ayardan bağımsız
+                continue
+        if v.isdigit() and (v.startswith("0") or _ID_COL.search(fold(h))):
+            v = "'" + v  # sayı değil metin olarak kalsın (başındaki 0 kaybolmasın)
+        out.append(v)
+    return out
+
+
+def _locked(f):
+    def w(*a, **k):
+        with _write_lock:
+            return f(*a, **k)
+    w.__name__ = f.__name__
+    return w
+
+
+@_locked
+def append_row(i, values):
+    tb = get_table(i, fresh=True)
+    ws = worksheets()[i]
+    row = max([r[0] for r in tb["rows"]], default=tb["hr"]) + 1
+    if row > ws.row_count:
+        ws.add_rows(max(10, row - ws.row_count))
+    n = len(tb["header"])
+    rng = f"A{row}:{col_letter(n - 1)}{row}"
+    ws.update(values=[_prep(values, tb["header"], _num_cols(tb))], range_name=rng,
+              value_input_option="USER_ENTERED")
+    invalidate(i)
+    return row
+
+
+@_locked
+def update_row(i, row, values, orig_hash):
+    tb = get_table(i)
+    ws = worksheets()[i]
+    n = len(tb["header"])
+    rng = f"A{row}:{col_letter(n - 1)}{row}"
+    live = ws.get(rng)
+    live = (list(live[0]) if live else [])
+    live = [str(x) for x in (live + [""] * n)[:n]]
+    if row_hash(live) != orig_hash:
+        invalidate(i)
+        raise Conflict()
+    ws.update(values=[_prep(values, tb["header"], _num_cols(tb))], range_name=rng,
+              value_input_option="USER_ENTERED")
+    invalidate(i)
+    changes = []
+    for h, old, new in zip(tb["header"], live, values):
+        if old.strip() != str(new).strip():
+            changes.append(f"{h}: '{old.strip()}' → '{str(new).strip()}'")
+    return changes
+
+
+def log(user, action, sheet, row, detail=""):
+    """İşlem günlüğü: '_LOG' sayfasına yazar. Hata verirse uygulamayı bozmaz."""
+    try:
+        b = book()
+        try:
+            ws = b.worksheet(LOG_TITLE)
+        except gspread.WorksheetNotFound:
+            ws = b.add_worksheet(LOG_TITLE, rows=1000, cols=6)
+            ws.append_row(["Zaman", "Kullanıcı", "İşlem", "Sayfa", "Satır", "Detay"])
+        now = datetime.datetime.now(TZ).strftime("%d.%m.%Y %H:%M:%S")
+        ws.append_row([now, user, action, sheet, row, detail[:2000]], value_input_option="RAW")
+    except Exception:
+        pass
+
+
+# ---------- Ek kişiler (ayrı "KİŞİLER" sayfası, S.N. ile eşleşir) ----------
+PEOPLE_TITLE = "KİŞİLER"
+PEOPLE_HEADER = ["KAYNAK", "S.N.", "ADI SOYADI", "SİCİL", "TC KİMLİK NO", "VERGİ NO"]
+_people_hdr = {"ok": False}
+# Ek kişi desteği olan sayfalar (sayfa adı, fold edilmiş hâliyle)
+PEOPLE_SHEETS = {"k.insaat."}
+
+
+def is_linked(title):
+    return fold(title.strip()) in PEOPLE_SHEETS
+
+
+def _people_ws(create=False):
+    b = book()
+    try:
+        ws = b.worksheet(PEOPLE_TITLE)
+    except gspread.WorksheetNotFound:
+        if not create:
+            return None
+        ws = b.add_worksheet(PEOPLE_TITLE, rows=1000, cols=len(PEOPLE_HEADER))
+        ws.update(values=[PEOPLE_HEADER], range_name="A1:F1")
+        _people_hdr["ok"] = True
+        invalidate()
+        return ws
+    if not _people_hdr["ok"]:
+        _people_hdr["ok"] = True
+        try:  # eski 4 sütunlu KİŞİLER sayfasına TC / VERGİ NO başlıklarını ekle
+            if ws.row_values(1)[:len(PEOPLE_HEADER)] != PEOPLE_HEADER:
+                ws.update(values=[PEOPLE_HEADER], range_name="A1:F1")
+        except Exception:
+            pass
+    return ws
+
+
+def people_groups():
+    """{(sayfa_fold, S.N.): [(satır, ad, sicil, tc, vergi), ...]}"""
+    with _lock:
+        if time.time() - _people["t"] < TTL:
+            return _people["g"]
+    g = {}
+    ws = _people_ws()
+    if ws:
+        for k, r in enumerate(ws.get_all_values()[1:], start=2):
+            r = (list(r) + [""] * 6)[:6]
+            if any(x.strip() for x in r):
+                g.setdefault((fold(r[0].strip()), r[1].strip()), []).append(
+                    (k, r[2].strip(), r[3].strip(), r[4].strip(), r[5].strip()))
+    with _lock:
+        _people["g"] = g
+        _people["t"] = time.time()
+    return g
+
+
+def _txt(v):
+    v = str(v).strip()
+    return "'" + v if v.isdigit() else v
+
+
+@_locked
+def save_people(title, old_sn, new_sn, persons):
+    """persons: [(ad, sicil, tc, vergi), ...]. Eski satırları yeniden kullanır, fazlasını ekler, silinenleri boşaltır."""
+    persons = [tuple(str(x).strip() for x in p) for p in persons if any(str(x).strip() for x in p)]
+    ws = _people_ws(create=bool(persons))
+    if ws is None:
+        return
+    key = (fold(title.strip()), str(old_sn).strip())
+    vals = ws.get_all_values()
+    old_rows = []
+    for k, r in enumerate(vals[1:], start=2):
+        r = (list(r) + [""] * 6)[:6]
+        if (fold(r[0].strip()), r[1].strip()) == key:
+            old_rows.append(k)
+    new = [[title.strip(), str(new_sn).strip(), a, _txt(sc), _txt(tc), _txt(vg)]
+           for a, sc, tc, vg in persons]
+    data = []
+    for idx, row in enumerate(old_rows):
+        line = new[idx] if idx < len(new) else [""] * 6
+        data.append({"range": f"A{row}:F{row}", "values": [line]})
+    extra = new[len(old_rows):]
+    if extra:
+        start = len(vals) + 1
+        end = start + len(extra) - 1
+        if end > ws.row_count:
+            ws.add_rows(max(10, end - ws.row_count))
+        data.append({"range": f"A{start}:F{end}", "values": extra})
+    if data:
+        ws.batch_update(data, value_input_option="USER_ENTERED")
+    invalidate()
+
+
+# ---------- Borç / ödeme sayfaları ----------
+FINANCE_SHEETS = {
+    "BORÇLAR": ["SİCİL", "ADI SOYADI", "BORÇ TÜRÜ", "TARİH", "K.NO./AÇIKLAMA", "TUTAR"],
+    "ÖDEMELER": ["SİCİL", "ADI SOYADI", "TARİH", "MAKBUZ NO", "AÇIKLAMA", "TUTAR"],
+}
+FIN_KEYS = {fold(t) for t in FINANCE_SHEETS}
+DEFAULT_BORC_TURU = ["Kaçak inşaat cezası", "İdari para cezası", "Emlak vergisi",
+                     "Ecrimisil / kira bedeli", "Otopark", "GOP ödemesi"]
+_ensured = {"done": False}
+
+
+def _ensure_finance(lst):
+    """BORÇLAR ve ÖDEMELER sayfaları yoksa bir kere oluşturur (hata verirse uygulama bozulmaz)."""
+    if _ensured["done"]:
+        return lst
+    _ensured["done"] = True
+    try:
+        have = {fold(w.title.strip()) for w in lst}
+        b = book()
+        created = False
+        for t, h in FINANCE_SHEETS.items():
+            if fold(t) not in have:
+                ws = b.add_worksheet(t, rows=2000, cols=len(h))
+                ws.update(values=[h], range_name=f"A1:{col_letter(len(h) - 1)}1")
+                created = True
+        if created:
+            lst = [w for w in b.worksheets() if not w.title.startswith("_")]
+    except Exception:
+        pass
+    return lst
+
+
+def find_sheet(foldname):
+    for i, w in enumerate(worksheets()):
+        if fold(w.title.strip()) == foldname:
+            return i
+    return None
+
+
+def _num_cols(tb):
+    if fold(tb["title"].strip()) in FIN_KEYS:
+        return {j for j, h in enumerate(tb["header"]) if fold(h) == "tutar"}
+    return set()
+
+
+def to_dec(v):
+    """'8000', '8.000,50', '8,000.50', 8000.5 -> Decimal. Çözülemezse None. (Tek ayraç: virgül=ondalık; 3'lü nokta=binlik)"""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return Decimal(str(v))
+    s = re.sub(r"[^\d.,\-]", "", str(v))
+    if not re.search(r"\d", s):
+        return None
+    neg = s.startswith("-")
+    s = s.replace("-", "")
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", "") if s.count(",") > 1 else s.replace(",", ".")
+    elif "." in s and re.fullmatch(r"\d{1,3}(\.\d{3})+", s):
+        s = s.replace(".", "")
+    try:
+        d = Decimal(s)
+    except InvalidOperation:
+        return None
+    return -d if neg else d
+
+
+# ---------- SİCİLLER (kişi kayıt defteri: sicil + ad + TC + vergi no) ----------
+def split_sicil(v):
+    return [x for x in re.split(r"[\s,;/]+", str(v)) if x.strip()]
+
+
+def skey(v):
+    return fold(str(v).strip())
+
+
+def colmap(header):
+    """Başlıklardan sütun yerlerini bul: sicil, ad, tutar, tarih, tc, vergi."""
+    d = {}
+    for j, h in enumerate(header):
+        f = fold(h).strip()
+        if "sicil" in f and "sicil" not in d:
+            d["sicil"] = j
+        elif "adi" in f and ("soyad" in f or "soyar" in f) and "ad" not in d:
+            d["ad"] = j
+        elif f == "tutar" and "tutar" not in d:
+            d["tutar"] = j
+        elif f == "tarih" and "tarih" not in d:
+            d["tarih"] = j
+        elif (re.search(r"\btc\b", f) or "kimlik" in f) and "tc" not in d:
+            d["tc"] = j
+        elif ("vergi" in f or re.search(r"\bvkn\b", f)) and "vergi" not in d:
+            d["vergi"] = j
+    return d
+
+
+# ---------- Ayarlar (_AYARLAR sayfası): rapor alıcıları ve gönderim durumu ----------
+SETTINGS_TITLE = "_AYARLAR"
+SETTINGS_HEADER = ["TÜR", "DEĞER", "EKLEYEN", "ZAMAN"]
+
+
+def _now_str():
+    return datetime.datetime.now(TZ).strftime("%d.%m.%Y %H:%M")
+
+
+def _settings_ws(create=False):
+    b = book()
+    try:
+        return b.worksheet(SETTINGS_TITLE)
+    except gspread.WorksheetNotFound:
+        if not create:
+            return None
+        ws = b.add_worksheet(SETTINGS_TITLE, rows=200, cols=4)
+        ws.update(values=[SETTINGS_HEADER], range_name="A1:D1")
+        return ws
+
+
+def settings_rows():
+    ws = _settings_ws()
+    if ws is None:
+        return []
+    out = []
+    for k, r in enumerate(ws.get_all_values()[1:], start=2):
+        r = (list(r) + [""] * 4)[:4]
+        if any(x.strip() for x in r):
+            out.append((k,) + tuple(x.strip() for x in r))
+    return out  # (satır, tür, değer, ekleyen, zaman)
+
+
+def get_recipients():
+    return [r[2] for r in settings_rows() if r[1] == "HAFTALIK_ALICI"]
+
+
+@_locked
+def add_recipient(email, user):
+    email = email.strip().lower()
+    if email in [x.lower() for x in get_recipients()]:
+        return False
+    ws = _settings_ws(create=True)
+    row = len(ws.get_all_values()) + 1
+    ws.update(values=[["HAFTALIK_ALICI", email, user, _now_str()]],
+              range_name=f"A{row}:D{row}", value_input_option="RAW")
+    return True
+
+
+@_locked
+def remove_recipient(email):
+    ws = _settings_ws()
+    if ws is None:
+        return 0
+    n = 0
+    for k, tur, val, _u, _z in settings_rows():
+        if tur == "HAFTALIK_ALICI" and val.lower() == email.strip().lower():
+            ws.update(values=[["", "", "", ""]], range_name=f"A{k}:D{k}", value_input_option="RAW")
+            n += 1
+    return n
+
+
+def get_state(key):
+    for _k, tur, val, _u, z in settings_rows():
+        if tur == key:
+            return val, z
+    return None
+
+
+@_locked
+def set_state(key, value, user=""):
+    ws = _settings_ws(create=True)
+    rows = [r for r in settings_rows() if r[1] == key]
+    line = [key, str(value), user, _now_str()]
+    if rows:
+        k = rows[0][0]
+        ws.update(values=[line], range_name=f"A{k}:D{k}", value_input_option="RAW")
+    else:
+        k = len(ws.get_all_values()) + 1
+        ws.update(values=[line], range_name=f"A{k}:D{k}", value_input_option="RAW")
