@@ -67,14 +67,6 @@ python -m flask --app app run
 - Üstteki arama kutusu ve ana sayfadaki sorgu kutusu sicil, isim, TC veya vergi no ile arar. Eşleşen kişinin sicil kartı (borç, ödeme, kalan) arama sonucunun en üstünde görünür.
 - Kayıtta TC 11 haneli, vergi no 10 (şahıs için 11) haneli rakam olmalı; yanlışsa uyarır. Bir hücrede birden fazla numara virgülle ayrılabilir.
 
-## SİCİLLER sayfası (kişi kayıt defteri)
-- Google E-Tablo'da **SİCİLLER** sayfası kendiliğinden açılır: SİCİL, ADI SOYADI, TC KİMLİK NO, VERGİ NO.
-- Ana sayfadaki **"SİCİLLER listesini kaçak inşaat kayıtlarından oluştur / güncelle"** düğmesi, K.İNŞAAT ve KİŞİLER'deki sicilleri (ad, TC, vergi no ile) bu sayfaya toplar. İstediğin kadar tekrar basılabilir: eksik sicilleri ekler, mevcut dolu bilgiyi ezmez.
-- K.İNŞAAT'ta yeni kayıt eklenince / düzeltilince kişi (ve ek kişiler) SİCİLLER'e kendiliğinden eklenir, boş TC / vergi no alanları tamamlanır.
-- SİCİLLER'de aynı sicil iki kez olamaz; TC 11, vergi no 10 haneli olmalı.
-- Sicil kartında artık o sicile bağlı **kaçak inşaat kayıtları** (ana satır veya ek kişi olarak) da görünür; Düzelt linkiyle kayda gidilir.
-- Borç / ödeme kaydında ad boşsa SİCİLLER'den doldurulur.
-
 ## Kişiler ↔ kaçak inşaat dosya numarası
 - K.İNŞAAT formunda tek **Kişiler** bölümü var: her kişi için ad soyad, sicil, TC kimlik no, vergi no. Tek kişi de olsa, birden fazla kişi de olsa aynı yerden girilir.
 - Kişiler **KİŞİLER** sayfasına dosya numarasıyla (S.N.) bağlanarak yazılır; ana satırdaki ADI SOYARI hücresi kişilerden otomatik doldurulur (alt alta).
@@ -82,7 +74,31 @@ python -m flask --app app run
 - Sicili olan kişiler SİCİLLER sayfasına da eklenir. Sicil kartında o kişinin kaçak inşaat dosyası (ve borç/ödemesi) görünür.
 - Dosya numarası (S.N.) her kayıtta farklı olmalı; kişisiz kayıt kaydedilmez.
 
-## Görüntüle ve Geri
-- Listelerde, aramada ve sicil kartında her kaydın yanında **Görüntüle · Düzelt** linkleri var.
-- **Görüntüle**: kaydın bütün alanlarını okunur şekilde gösterir; kaçak inşaat dosyasında kişileri (sicil, TC, vergi no) ve her kişinin kalan borcunu da listeler. Sicile tıklayınca sicil kartı açılır.
+## İncele ve Geri
+- Listelerde, aramada ve sicil kartında her kaydın yanında **İncele · Düzelt** linkleri var.
+- **İncele**: kaydın bütün alanlarını okunur şekilde gösterir; kaçak inşaat dosyasında kişileri (sicil, TC, vergi no) ve her kişinin kalan borcunu da listeler. Sicile tıklayınca sicil kartı açılır.
 - **← Geri** (görüntüle sayfasında) ve **Vazgeç / Kaydet** (düzelt sayfasında) seni geldiğin yere, aynı arama sonucu ya da aynı sayfaya döndürür; aramayı yeniden yapman gerekmez.
+
+## Geri düğmesi ve SİCİLLER
+- Ana sayfa dışındaki her menüde (liste, yeni kayıt, rapor, sicil sorgu, arama) üstte **← Geri** düğmesi var; geldiğin sayfaya döner.
+- Ayrı SİCİLLER sayfasına gerek kalmadı: sicil, TC, vergi no ve dosya numarası bağı **KİŞİLER** sayfasında tutulur. Arama, sicil kartı ve borç/ödeme kayıtlarındaki ad doldurma KİŞİLER'den çalışır.
+- Daha önce Drive'da oluşan **SİCİLLER** sekmesi artık kullanılmıyor; istersen silebilirsin (önce KİŞİLER'de bilgilerin durduğundan emin ol).
+
+## Arama sonuçları kaçak inşaat dosyasına bağlı
+- Aramada kişi (KİŞİLER), borç (BORÇLAR) ve ödeme (ÖDEMELER) eşleşmeleri ayrı bölümler olarak değil, ilgili **kaçak inşaat dosyasının** satırında görünür. Sicil, TC, vergi no veya isimle arasan da dosya çıkar.
+- Dosya satırında iki ek sütun var: **KİŞİLER (SİCİL / TC)** ve **BORÇ / KALAN** (her kişinin borç, ödeme, kalan tutarı; sicil üzerinden hesaplanır). Aynı sütunlar sayfa listesinde de görünür.
+- Dosyaya bağlanamayan kayıtlar (sicili hiçbir dosyada olmayan borç/ödeme) kaybolmaz; "dosyaya bağlı olmayan kayıtlar" başlığıyla altta listelenir.
+- Her satırda **İncele · Düzelt** var. **İncele**: dosyanın tüm alanları, kişiler ve her kişi için borç / ödeme tabloları, kalan tutar, + Borç / + Ödeme düğmeleri. Borç ya da ödeme eklenince aynı İncele sayfasına dönülür.
+- Borç veya ödeme satırının İncele sayfasında, bağlı kaçak inşaat dosyasına link vardır.
+
+## Haftalık e-posta raporu (otomatik + elle)
+- **Rapor** sekmesinde "E-posta ile rapor" bölümü: haftalık alıcıları ekle/sil, istersen "Şimdi gönder" ile istediğin adrese ya da kayıtlı alıcılara hemen gönder.
+- Alıcı listesi ve son gönderim durumu e-tabloda gizli **_AYARLAR** sayfasında tutulur.
+- E-posta ekinde tüm sayfalar + "Kalan borç" özeti olan tek Excel gider; gövdede toplam borç/ödeme/kalan yazar.
+- **Otomatik gönderim**: GitHub Actions her Pazartesi 08:00'de (Türkiye saati) `/cron/haftalik` adresini çağırır. Aynı gün ikinci çağrı 12 saat kuralıyla atlanır.
+
+### Kurulum
+1. **Gmail uygulama şifresi**: Google Hesabı → Güvenlik → 2 Adımlı Doğrulama (açık olmalı) → Uygulama şifreleri → "kacak-insaat" adıyla oluştur (16 haneli kod).
+2. **Render ortam değişkenleri**: `SMTP_USER` (gönderen Gmail adresi), `SMTP_PASSWORD` (16 haneli kod), `CRON_TOKEN` (uzun rastgele bir yazı). İstersen `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`.
+3. **GitHub gizli anahtarları**: repo → Settings → Secrets and variables → Actions → New repository secret: `CRON_TOKEN` (Render'dakiyle aynı) ve `SITE_URL` (örn. https://kacak-insaat-web.onrender.com, sonunda / olmasın).
+4. `.github/workflows/haftalik-rapor.yml` dosyası repoda olmalı. Actions sekmesinden **Run workflow** ile hemen denenebilir.

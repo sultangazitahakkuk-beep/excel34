@@ -13,13 +13,6 @@
   {% if fin.ib is not none %}<a class="btn sec" href="{{ url_for('add', i=fin.ib) }}">+ Borç</a>{% endif %}
   {% if fin.io is not none %}<a class="btn sec" href="{{ url_for('add', i=fin.io) }}">+ Ödeme</a>{% endif %}
 </form>
-{% if sic_i is not none %}
-<form action="{{ url_for('siciller_olustur') }}" method="post" class="bar" style="margin-bottom:14px">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-  <button class="sec" type="submit">SİCİLLER listesini kaçak inşaat kayıtlarından oluştur / güncelle</button>
-  <a class="btn sec" href="{{ url_for('sheet_view', i=sic_i) }}">SİCİLLER (TC, vergi no)</a>
-</form>
-{% endif %}
 {% if top %}
 <h3>Kalan borcu en yüksek 10 sicil</h3>
 <div class="tw" style="margin-bottom:18px"><table>

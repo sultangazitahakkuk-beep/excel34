@@ -11,6 +11,7 @@ from openpyxl.utils import get_column_letter
 
 import sheets
 import finance
+import mailer
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(16)
@@ -164,7 +165,11 @@ def safe_back(v):
 
 @app.context_processor
 def ctx_here():
-    return {"here": request.full_path.rstrip("?")}
+    va = request.view_args or {}
+    parent = url_for("index")
+    if request.endpoint == "add" and "i" in va:
+        parent = url_for("sheet_view", i=va["i"])
+    return {"here": request.full_path.rstrip("?"), "back_parent": parent}
 
 
 def _ad_ok(tb, values):
@@ -197,27 +202,31 @@ def seed_people(tb, vals):
     return [(n, "", "", "") for n in names]
 
 
-def sync_siciller(tb, values, people):
-    """Kaçak inşaat kaydı kaydedilince kişiyi SİCİLLER sayfasına ekle / boş alanlarını doldur."""
-    if not sheets.is_linked(tb["title"]):
-        return
-    try:
-        c = finance._cols(tb["header"])
-        items = []
-        if "sicil" in c:
-            sl = finance.split_sicil(values[c["sicil"]])
+def debt_txt(tb, by):
+    """Kaçak inşaat satırı -> kişilerin borç / ödeme / kalan özeti (sicil üzerinden)."""
+    g = sheets.people_groups()
+    sf = sheets.fold(tb["title"].strip())
+    out = {}
+    for rn, vals, _f in tb["rows"]:
+        sn = vals[0].strip()
+        lines = []
+        for _r, a, sc, _tc, _vg in g.get((sf, sn), []):
+            e = by.get(finance.skey(sc)) if sc else None
+            if e:
+                lines.append(f"{a or sc}: borç {finance.tl(e['borc'])} · ödeme {finance.tl(e['odeme'])} · kalan {finance.tl(e['kalan'])}")
+            elif sc:
+                lines.append(f"{a or sc}: borç kaydı yok")
+        if lines:
+            out[rn] = "\n".join(lines)
+    return out
 
-            def one(k):
-                return values[c[k]].strip().replace("\n", " / ") if k in c and len(sl) == 1 else ""
-            for sc in sl:
-                items.append((sc, one("ad"), one("tc"), one("vergi")))
-        for a, sc, tc, vg in people:
-            if sc:
-                items.append((sc, a, tc, vg))
-        if items:
-            sheets.upsert_people(items)
+
+def _fin_by():
+    try:
+        return finance.summary()["by"]
     except Exception as e:
         app.logger.exception(e)
+        return {}
 
 
 def _hit(q, r, ex):
@@ -240,8 +249,7 @@ def index():
                      key=lambda e: -e["kalan"])[:10]
     except Exception as e:
         app.logger.exception(e)
-    return render_template("index.html", cards=cards, fin=fin, top=top,
-                           sic_i=sheets.find_sheet("siciller"))
+    return render_template("index.html", cards=cards, fin=fin, top=top)
 
 
 @app.route("/sicil")
@@ -260,7 +268,7 @@ def sicil():
         e["tc"] = ", ".join(pidx.get(key, {}).get("tc", []))
         e["vergi"] = ", ".join(pidx.get(key, {}).get("vergi", []))
         return render_template("sicil.html", mode="card", e=e, fin=fin, q=q,
-                               recs=finance.linked_records(key), sic_i=sheets.find_sheet("siciller"))
+                               recs=finance.linked_records(key))
     cands = finance.find_candidates(q, fin)
     if len(cands) == 1:
         return redirect(url_for("sicil", s=cands[0]["sicil"]))
@@ -292,8 +300,12 @@ def sheet_view(i):
         page = 1
     page = min(max(1, page), pages)
     rows = rows[(page - 1) * PER_PAGE: page * PER_PAGE]
+    debt = debt_txt(tb, _fin_by()) if ex is not None else None
     return render_template("sheet.html", tb=tb, rows=rows, q=q, page=page,
-                           pages=pages, total=total, extra=ex)
+                           pages=pages, total=total, extra=ex, debt=debt)
+
+
+_BAGLI = ("kisiler", "borclar", "odemeler")
 
 
 @app.route("/search")
@@ -302,19 +314,58 @@ def search():
     q = request.args.get("q", "").strip()
     results = []
     if q:
-        for i, _t in enumerate(sheets.titles()):
-            tb = sheets.get_table(i)
-            ex = extra_txt(tb)
-            hits = [r for r in tb["rows"] if _hit(q, r, ex)]
-            if hits:
-                results.append({"tb": tb, "rows": hits[:50], "total": len(hits), "extra": ex})
-    cands = []
-    if q:
-        try:
-            cands = finance.find_candidates(q, finance.summary())[:10]
-        except Exception as e:
-            app.logger.exception(e)
-    return render_template("search.html", q=q, results=results, cands=cands)
+        by = _fin_by()
+        g = sheets.people_groups()
+        sic2d = {}
+        for (sf, sn), ps in g.items():
+            for p in ps:
+                for sc in finance.split_sicil(p[2]):
+                    sic2d.setdefault(finance.skey(sc), set()).add((sf, sn))
+        tbs = [sheets.get_table(i) for i, _t in enumerate(sheets.titles())]
+        linked = [tb for tb in tbs if sheets.is_linked(tb["title"])]
+        dosya_keys = {(sheets.fold(tb["title"].strip()), r[1][0].strip())
+                      for tb in linked for r in tb["rows"] if r[1][0].strip()}
+        direct = {tb["i"]: set() for tb in linked}
+        exs = {tb["i"]: extra_txt(tb) for tb in tbs}
+        want, other, orphan = set(), [], []
+        for tb in tbs:
+            sf = sheets.fold(tb["title"].strip())
+            hits = [r for r in tb["rows"] if _hit(q, r, exs[tb["i"]])]
+            if not hits:
+                continue
+            if sheets.is_linked(tb["title"]):
+                direct[tb["i"]].update(r[0] for r in hits)
+            elif sf in _BAGLI:
+                c = finance._cols(tb["header"])
+                lost = []
+                for r in hits:
+                    if sf == "kisiler":
+                        keys = {(sheets.fold(r[1][0].strip()), r[1][1].strip())} & dosya_keys
+                    else:
+                        keys = set()
+                        if "sicil" in c:
+                            for sc in finance.split_sicil(r[1][c["sicil"]]):
+                                keys |= sic2d.get(finance.skey(sc), set())
+                        keys &= dosya_keys
+                    if keys:
+                        want |= keys
+                    else:
+                        lost.append(r)
+                if lost:
+                    orphan.append({"tb": tb, "rows": lost[:50], "total": len(lost),
+                                   "extra": None, "debt": None, "kind": "orphan"})
+            else:
+                other.append({"tb": tb, "rows": hits[:50], "total": len(hits),
+                              "extra": None, "debt": None, "kind": "other"})
+        for tb in linked:
+            sf = sheets.fold(tb["title"].strip())
+            rows = [r for r in tb["rows"]
+                    if r[0] in direct[tb["i"]] or (sf, r[1][0].strip()) in want]
+            if rows:
+                results.append({"tb": tb, "rows": rows[:50], "total": len(rows),
+                                "extra": exs[tb["i"]], "debt": debt_txt(tb, by), "kind": "dosya"})
+        results += other + orphan
+    return render_template("search.html", q=q, results=results)
 
 
 def read_form(n):
@@ -331,6 +382,7 @@ def add(i):
     linked = sheets.is_linked(tb["title"])
     fin = finance.is_finance(tb["title"])
     people = []
+    back = safe_back(request.values.get("back"))
     if request.method == "POST":
         values = read_form(n)
         people = read_people() if linked else []
@@ -349,8 +401,7 @@ def add(i):
         elif linked and people and not sn:
             err = "Kişileri dosyayla eşleştirmek için S.N. (dosya no) dolu olmalı."
         if not err:
-            err = (finance.check_ids(tb, values) or finance.check_people(people)
-                   or finance.check_siciller(tb, values))
+            err = finance.check_ids(tb, values) or finance.check_people(people)
         if err:
             flash(err, "err")
         else:
@@ -359,9 +410,10 @@ def add(i):
             if linked and people:
                 sheets.save_people(tb["title"], sn, sn, people)
                 detail += " | KİŞİLER: " + "; ".join(_pline(p) for p in people)
-            sync_siciller(tb, values, people)
             sheets.log(session["user"], "EKLE", tb["title"], row, detail)
             flash(f"Kayıt eklendi (satır {row}).", "ok")
+            if back:
+                return redirect(back)
             if fin:
                 return redirect(url_for("sicil", s=finance.sicil_of(tb, values)))
             return redirect(url_for("sheet_view", i=i, page=999999))
@@ -373,7 +425,7 @@ def add(i):
         if fin:
             values = finance.prefill(tb, values, request.args, _today())
     return render_template("form.html", tb=tb, values=values, mode="add", row=None,
-                           orig="", linked=linked, people=people, ad_col=_ad_col(tb, linked))
+                           orig="", linked=linked, people=people, ad_col=_ad_col(tb, linked), back=back)
 
 
 @app.route("/sheet/<int:i>/view/<int:row>")
@@ -389,23 +441,27 @@ def view(i, row):
     c = finance._cols(tb["header"])
     fields = [(h, v) for h, v in zip(tb["header"], cur[1]) if v.strip()]
     linked = sheets.is_linked(tb["title"])
-    persons, sicils = [], []
-    by = {}
+    fin = None
     try:
-        by = finance.summary()["by"]
+        fin = finance.summary()
     except Exception as e:
         app.logger.exception(e)
+    by = fin["by"] if fin else {}
+    persons, sicils, dosyalar = [], [], []
     if linked:
         for a, sc, tc, vg in people_of(tb, cur[1][0].strip()):
             e = by.get(finance.skey(sc)) if sc else None
-            persons.append({"ad": a, "sicil": sc, "tc": tc, "vergi": vg,
-                            "kalan": e["kalan"] if e else None})
+            persons.append({"ad": a, "sicil": sc, "tc": tc, "vergi": vg, "e": e})
     elif "sicil" in c:
         for sc in finance.split_sicil(cur[1][c["sicil"]]):
             e = by.get(finance.skey(sc))
             sicils.append({"sicil": sc, "kalan": e["kalan"] if e else None})
+            for rec in finance.linked_records(finance.skey(sc)):
+                for rn, vals in rec["rows"]:
+                    dosyalar.append({"i": rec["tb"]["i"], "row": rn,
+                                     "label": f"{rec['tb']['title']} {rec['tb']['header'][0]} {vals[0]}"})
     return render_template("view.html", tb=tb, row=row, fields=fields, linked=linked,
-                           persons=persons, sicils=sicils, back=back)
+                           persons=persons, sicils=sicils, dosyalar=dosyalar, fin=fin, back=back)
 
 
 @app.route("/sheet/<int:i>/edit/<int:row>", methods=["GET", "POST"])
@@ -441,8 +497,7 @@ def edit(i, row):
             elif people and not new_sn:
                 err = "Kişileri dosyayla eşleştirmek için S.N. (dosya no) dolu olmalı."
         if not err:
-            err = (finance.check_ids(tb, values) or finance.check_people(people)
-                   or finance.check_siciller(tb, values, row))
+            err = finance.check_ids(tb, values) or finance.check_people(people)
         if err:
             flash(err, "err")
             return render_template("form.html", tb=tb, values=values, mode="edit", row=row,
@@ -456,7 +511,6 @@ def edit(i, row):
             return redirect(url_for("edit", i=i, row=row, back=back or None))
         if linked:
             sheets.save_people(tb["title"], old_sn, new_sn, people)
-            sync_siciller(tb, values, people)
             if people != old_people:
                 changes.append("Kişiler: " + ("; ".join(_pline(p) for p in people) or "(yok)"))
         if changes:
@@ -475,9 +529,10 @@ def edit(i, row):
                            ad_col=_ad_col(tb, linked), back=back)
 
 
-# ===================== RAPOR (Excel indirme) =====================
+# ===================== RAPOR (Excel indirme + e-posta) =====================
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _NUM = re.compile(r"-?\d{1,3}(\.\d{3})+(,\d+)?|-?\d+(,\d+)?")
+_MAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
 
 
 def _safe_title(t, used):
@@ -499,8 +554,13 @@ def _cell(v, header):
     return s
 
 
-def _fill_sheet(ws, tb, rows, ex=None):
-    headers = list(tb["header"]) + (["KİŞİLER (SİCİL / TC)"] if ex is not None else [])
+def _fill_sheet(ws, tb, rows, ex=None, debt=None):
+    headers = list(tb["header"])
+    nb = len(headers)
+    if ex is not None:
+        headers.append("KİŞİLER (SİCİL / TC)")
+    if debt is not None:
+        headers.append("BORÇ / KALAN")
     ws.append(headers)
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
@@ -510,75 +570,22 @@ def _fill_sheet(ws, tb, rows, ex=None):
         line = [_cell(v, h) for v, h in zip(vals, tb["header"])]
         if ex is not None:
             line.append(ex.get(rn, ""))
+        if debt is not None:
+            line.append(debt.get(rn, ""))
         ws.append(line)
     ws.freeze_panes = "A2"
     for j, h in enumerate(headers, 1):
-        if j <= len(tb["header"]):
+        if j <= nb:
             longest = max([len(str(h))] + [len(str(r[1][j - 1]).split("\n")[0]) for r in rows[:300]])
         else:
-            longest = 32
+            longest = 40
         ws.column_dimensions[get_column_letter(j)].width = min(max(10, longest + 2), 45)
     for row in ws.iter_rows(min_row=2):
         for c in row:
             c.alignment = Alignment(wrap_text=True, vertical="top")
 
 
-def _xlsx_response(wb, name):
-    bio = io.BytesIO()
-    wb.save(bio)
-    bio.seek(0)
-    return send_file(bio, as_attachment=True, download_name=name, mimetype=_XLSX)
-
-
-def _today():
-    return datetime.now(sheets.TZ).strftime("%d.%m.%Y")
-
-
-@app.route("/rapor")
-@login_required
-def rapor():
-    cards = [{"i": i, "title": t} for i, t in enumerate(sheets.titles())]
-    return render_template("rapor.html", cards=cards)
-
-
-@app.route("/rapor/hepsi.xlsx")
-@login_required
-def rapor_hepsi():
-    wb = Workbook()
-    wb.remove(wb.active)
-    used = set()
-    for i, _t in enumerate(sheets.titles()):
-        tb = sheets.get_table(i, fresh=True)
-        _fill_sheet(wb.create_sheet(_safe_title(tb["title"], used)), tb, tb["rows"], extra_txt(tb))
-    sheets.log(session["user"], "RAPOR", "TÜMÜ", "", "Tüm sayfalar Excel indirildi")
-    return _xlsx_response(wb, f"kacak-insaat-hepsi-{_today()}.xlsx")
-
-
-@app.route("/rapor/<int:i>.xlsx")
-@login_required
-def rapor_tek(i):
-    tb = sheets.get_table(i, fresh=True)
-    if not tb:
-        abort(404)
-    q = request.args.get("q", "").strip()
-    ex = extra_txt(tb)
-    rows = [r for r in tb["rows"] if _hit(q, r, ex)] if q else tb["rows"]
-    wb = Workbook()
-    wb.remove(wb.active)
-    _fill_sheet(wb.create_sheet(_safe_title(tb["title"], set())), tb, rows, ex)
-    slug = re.sub(r"[^a-z0-9]+", "-", sheets.fold(tb["title"])).strip("-") or "sayfa"
-    sheets.log(session["user"], "RAPOR", tb["title"], "",
-               f"Excel indirildi ({len(rows)} satır" + (f", filtre: {q})" if q else ")"))
-    return _xlsx_response(wb, f"{slug}-{_today()}.xlsx")
-
-
-@app.route("/rapor/kalan.xlsx")
-@login_required
-def rapor_kalan():
-    fin = finance.summary()
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Kalan borç"
+def _fill_kalan(ws, fin):
     ws.append(["SİCİL", "ADI SOYADI", "TOPLAM BORÇ", "TOPLAM ÖDEME", "KALAN"])
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
@@ -594,18 +601,210 @@ def rapor_kalan():
         for c in row:
             c.number_format = "#,##0.00"
     ws.freeze_panes = "A2"
+
+
+def _xlsx_response(wb, name):
+    bio = io.BytesIO()
+    wb.save(bio)
+    bio.seek(0)
+    return send_file(bio, as_attachment=True, download_name=name, mimetype=_XLSX)
+
+
+def _today():
+    return datetime.now(sheets.TZ).strftime("%d.%m.%Y")
+
+
+def build_full_workbook():
+    """Tüm sayfalar (güncel okunur) + 'Kalan borç' özeti. (wb, fin, sayılar) döner."""
+    wb = Workbook()
+    wb.remove(wb.active)
+    used, counts = set(), []
+    sheets._people["t"] = 0  # kişi listesini de güncel oku
+    for i, _t in enumerate(sheets.titles()):
+        sheets.get_table(i, fresh=True)  # önbelleği tazele: rapor güncel veriyle çıksın
+    fin = None
+    try:
+        fin = finance.summary()
+    except Exception as e:
+        app.logger.exception(e)
+    by = fin["by"] if fin else {}
+    for i, _t in enumerate(sheets.titles()):
+        tb = sheets.get_table(i)
+        ex = extra_txt(tb)
+        debt = debt_txt(tb, by) if ex is not None else None
+        _fill_sheet(wb.create_sheet(_safe_title(tb["title"], used)), tb, tb["rows"], ex, debt)
+        counts.append((tb["title"], len(tb["rows"])))
+    if fin:
+        _fill_kalan(wb.create_sheet(_safe_title("Kalan borç", used)), fin)
+    return wb, fin, counts
+
+
+def parse_emails(text):
+    ok, bad = [], []
+    for x in re.split(r"[\s,;]+", text or ""):
+        x = x.strip().lower()
+        if not x:
+            continue
+        (ok if _MAIL.match(x) else bad).append(x)
+    return list(dict.fromkeys(ok)), bad
+
+
+def send_report(to, mode, user):
+    """Tüm raporu Excel olarak e-postayla gönderir. Gönderilen alıcı sayısını döner."""
+    if not mailer.configured():
+        raise RuntimeError("E-posta ayarı yok: Render'da SMTP_USER ve SMTP_PASSWORD tanımlanmalı.")
+    wb, fin, counts = build_full_workbook()
+    bio = io.BytesIO()
+    wb.save(bio)
+    tarih = _today()
+    lines = [f"Kaçak İnşaat Takip — rapor ({tarih})", ""]
+    if fin:
+        lines += [f"Toplam borç: {finance.tl(fin['borc'])} ₺",
+                  f"Toplam ödeme: {finance.tl(fin['odeme'])} ₺",
+                  f"Kalan: {finance.tl(fin['kalan'])} ₺", ""]
+    lines += [f"{t}: {n} kayıt" for t, n in counts]
+    lines += ["", "Ekteki Excel dosyasında tüm sayfalar ve 'Kalan borç' özeti vardır.",
+              "Dosya kişisel veri (ad, TC kimlik no, vergi no) içerir; yalnızca yetkili kişilerle paylaşın.",
+              "", "Bu e-posta Kaçak İnşaat Takip uygulaması tarafından " +
+              ("otomatik" if mode == "otomatik" else f"{user} tarafından") + " gönderildi."]
+    mailer.send(to, f"Kaçak inşaat raporu — {tarih}", "\n".join(lines),
+                [(f"kacak-insaat-rapor-{tarih}.xlsx", bio.getvalue(), _XLSX)])
+    return len(to)
+
+
+@app.route("/rapor")
+@login_required
+def rapor():
+    cards = [{"i": i, "title": t} for i, t in enumerate(sheets.titles())]
+    recipients, last = [], None
+    try:
+        recipients = sheets.get_recipients()
+        last = sheets.get_state("SON_GONDERIM")
+    except Exception as e:
+        app.logger.exception(e)
+    return render_template("rapor.html", cards=cards, recipients=recipients, last=last,
+                           smtp_ok=mailer.configured(), cron_ok=bool(os.environ.get("CRON_TOKEN")))
+
+
+@app.route("/rapor/hepsi.xlsx")
+@login_required
+def rapor_hepsi():
+    wb, _fin, _c = build_full_workbook()
+    sheets.log(session["user"], "RAPOR", "TÜMÜ", "", "Tüm sayfalar Excel indirildi")
+    return _xlsx_response(wb, f"kacak-insaat-hepsi-{_today()}.xlsx")
+
+
+@app.route("/rapor/<int:i>.xlsx")
+@login_required
+def rapor_tek(i):
+    tb = sheets.get_table(i, fresh=True)
+    if not tb:
+        abort(404)
+    q = request.args.get("q", "").strip()
+    ex = extra_txt(tb)
+    debt = debt_txt(tb, _fin_by()) if ex is not None else None
+    rows = [r for r in tb["rows"] if _hit(q, r, ex)] if q else tb["rows"]
+    wb = Workbook()
+    wb.remove(wb.active)
+    _fill_sheet(wb.create_sheet(_safe_title(tb["title"], set())), tb, rows, ex, debt)
+    slug = re.sub(r"[^a-z0-9]+", "-", sheets.fold(tb["title"])).strip("-") or "sayfa"
+    sheets.log(session["user"], "RAPOR", tb["title"], "",
+               f"Excel indirildi ({len(rows)} satır" + (f", filtre: {q})" if q else ")"))
+    return _xlsx_response(wb, f"{slug}-{_today()}.xlsx")
+
+
+@app.route("/rapor/kalan.xlsx")
+@login_required
+def rapor_kalan():
+    fin = finance.summary()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Kalan borç"
+    _fill_kalan(ws, fin)
     sheets.log(session["user"], "RAPOR", "KALAN BORÇ", "", f"{len(fin['by'])} sicil")
     return _xlsx_response(wb, f"kalan-borc-{_today()}.xlsx")
 
 
-@app.route("/siciller/olustur", methods=["POST"])
+# ---------- E-posta: alıcılar, elle gönderim, haftalık otomatik ----------
+@app.route("/rapor/eposta/alici-ekle", methods=["POST"])
 @login_required
-def siciller_olustur():
-    if sheets.find_sheet("siciller") is None:
-        flash("SİCİLLER sayfası bulunamadı. Sayfayı yenileyip tekrar dene.", "err")
-        return redirect(url_for("index"))
-    items = finance.collect_for_siciller()
-    added, updated = sheets.upsert_people(items)
-    sheets.log(session["user"], "SİCİL LİSTESİ", "SİCİLLER", "", f"{added} eklendi, {updated} güncellendi")
-    flash(f"SİCİLLER güncellendi: {added} yeni sicil eklendi, {updated} kayıt tamamlandı.", "ok")
-    return redirect(url_for("index"))
+def alici_ekle():
+    ok, bad = parse_emails(request.form.get("adres", ""))
+    added = [e for e in ok if sheets.add_recipient(e, session["user"])]
+    if added:
+        flash("Haftalık alıcı eklendi: " + ", ".join(added), "ok")
+    elif ok:
+        flash("Bu adres zaten listede.", "ok")
+    if bad:
+        flash("Geçersiz adres: " + ", ".join(bad), "err")
+    if not ok and not bad:
+        flash("E-posta adresi yaz.", "err")
+    return redirect(url_for("rapor"))
+
+
+@app.route("/rapor/eposta/alici-sil", methods=["POST"])
+@login_required
+def alici_sil():
+    em = request.form.get("adres", "")
+    if sheets.remove_recipient(em):
+        flash(f"Alıcı silindi: {em}", "ok")
+    return redirect(url_for("rapor"))
+
+
+@app.route("/rapor/eposta/gonder", methods=["POST"])
+@login_required
+def eposta_gonder():
+    mod = request.form.get("mod", "manuel")
+    if mod == "kayitli":
+        to, bad = sheets.get_recipients(), []
+    else:
+        to, bad = parse_emails(request.form.get("adresler", ""))
+    if bad:
+        flash("Geçersiz adres: " + ", ".join(bad), "err")
+        return redirect(url_for("rapor"))
+    if not to:
+        flash("Gönderilecek e-posta adresi yok.", "err")
+        return redirect(url_for("rapor"))
+    if len(to) > 20:
+        flash("Tek seferde en fazla 20 adres.", "err")
+        return redirect(url_for("rapor"))
+    try:
+        n = send_report(to, "elle", session["user"])
+        sheets.set_state("SON_GONDERIM", f"Elle ({session['user']}) · {n} alıcı · başarılı", session["user"])
+        sheets.log(session["user"], "RAPOR E-POSTA", "TÜMÜ", "", ", ".join(to))
+        flash(f"Rapor {n} adrese gönderildi: " + ", ".join(to), "ok")
+    except Exception as e:
+        app.logger.exception(e)
+        sheets.set_state("SON_GONDERIM", f"Elle ({session['user']}) · HATA: {type(e).__name__}", session["user"])
+        flash(f"Gönderilemedi: {type(e).__name__}: {str(e)[:200]}", "err")
+    return redirect(url_for("rapor"))
+
+
+@app.route("/cron/haftalik")
+def cron_haftalik():
+    """Dışarıdan (GitHub Actions / cron-job.org) çağrılır; kayıtlı alıcılara raporu yollar."""
+    tok = os.environ.get("CRON_TOKEN", "")
+    given = request.headers.get("X-Cron-Token") or request.args.get("token", "")
+    if not tok or not hmac.compare_digest(given.encode(), tok.encode()):
+        abort(403)
+    last = sheets.get_state("SON_OTOMATIK")
+    if last and not request.args.get("force"):
+        try:
+            age = datetime.now(sheets.TZ) - datetime.fromisoformat(last[0])
+            if age.total_seconds() < 12 * 3600:
+                return "Zaten gönderildi, atlandı.", 200
+        except ValueError:
+            pass
+    to = sheets.get_recipients()
+    if not to:
+        return "Kayıtlı alıcı yok.", 200
+    try:
+        n = send_report(to, "otomatik", "")
+    except Exception as e:
+        app.logger.exception(e)
+        sheets.set_state("SON_GONDERIM", f"Otomatik · HATA: {type(e).__name__}")
+        return f"HATA: {type(e).__name__}: {str(e)[:200]}", 500
+    sheets.set_state("SON_OTOMATIK", datetime.now(sheets.TZ).isoformat(timespec="seconds"))
+    sheets.set_state("SON_GONDERIM", f"Otomatik · {n} alıcı · başarılı")
+    sheets.log("otomatik", "RAPOR E-POSTA", "TÜMÜ", "", ", ".join(to))
+    return f"OK: {n} alıcıya gönderildi.", 200

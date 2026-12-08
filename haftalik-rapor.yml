@@ -1,0 +1,16 @@
+name: Haftalik rapor e-postasi
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"   # Pazartesi 05:00 UTC = 08:00 (Türkiye saati)
+  workflow_dispatch:       # Actions sekmesinden elle de çalıştırılabilir
+
+jobs:
+  gonder:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Siteyi çağır (rapor e-postası gönderilir)
+        run: |
+          curl -fsS --max-time 280 --retry 2 --retry-delay 30 \
+            -H "X-Cron-Token: ${{ secrets.CRON_TOKEN }}" \
+            "${{ secrets.SITE_URL }}/cron/haftalik"

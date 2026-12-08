@@ -330,7 +330,6 @@ def save_people(title, old_sn, new_sn, persons):
 FINANCE_SHEETS = {
     "BORÇLAR": ["SİCİL", "ADI SOYADI", "BORÇ TÜRÜ", "TARİH", "K.NO./AÇIKLAMA", "TUTAR"],
     "ÖDEMELER": ["SİCİL", "ADI SOYADI", "TARİH", "MAKBUZ NO", "AÇIKLAMA", "TUTAR"],
-    "SİCİLLER": ["SİCİL", "ADI SOYADI", "TC KİMLİK NO", "VERGİ NO"],
 }
 FIN_KEYS = {fold(t) for t in FINANCE_SHEETS}
 DEFAULT_BORC_TURU = ["Kaçak inşaat cezası", "İdari para cezası", "Emlak vergisi",
@@ -428,56 +427,83 @@ def colmap(header):
     return d
 
 
+# ---------- Ayarlar (_AYARLAR sayfası): rapor alıcıları ve gönderim durumu ----------
+SETTINGS_TITLE = "_AYARLAR"
+SETTINGS_HEADER = ["TÜR", "DEĞER", "EKLEYEN", "ZAMAN"]
+
+
+def _now_str():
+    return datetime.datetime.now(TZ).strftime("%d.%m.%Y %H:%M")
+
+
+def _settings_ws(create=False):
+    b = book()
+    try:
+        return b.worksheet(SETTINGS_TITLE)
+    except gspread.WorksheetNotFound:
+        if not create:
+            return None
+        ws = b.add_worksheet(SETTINGS_TITLE, rows=200, cols=4)
+        ws.update(values=[SETTINGS_HEADER], range_name="A1:D1")
+        return ws
+
+
+def settings_rows():
+    ws = _settings_ws()
+    if ws is None:
+        return []
+    out = []
+    for k, r in enumerate(ws.get_all_values()[1:], start=2):
+        r = (list(r) + [""] * 4)[:4]
+        if any(x.strip() for x in r):
+            out.append((k,) + tuple(x.strip() for x in r))
+    return out  # (satır, tür, değer, ekleyen, zaman)
+
+
+def get_recipients():
+    return [r[2] for r in settings_rows() if r[1] == "HAFTALIK_ALICI"]
+
+
 @_locked
-def upsert_people(people):
-    """people: [(sicil, ad, tc, vergi)]. SİCİLLER'de yoksa ekler; varsa yalnızca BOŞ alanları doldurur
-    (dolu bilgiyi ezmez). (eklenen, güncellenen) döner."""
-    i = find_sheet("siciller")
-    if i is None:
-        return 0, 0
-    tb = get_table(i, fresh=True)
-    ws = worksheets()[i]
-    cm = colmap(tb["header"])
-    if "sicil" not in cm:
-        return 0, 0
-    n = len(tb["header"])
-    by_key = {}
-    for rn, vals, _f in tb["rows"]:
-        for sc in split_sicil(vals[cm["sicil"]]):
-            by_key.setdefault(skey(sc), (rn, list(vals)))
-    upd, appends = {}, []
-    for sicil, ad, tc, vg in people:
-        sicil = str(sicil).strip()
-        if not sicil:
-            continue
-        k = skey(sicil)
-        if k in by_key:
-            rn, row = by_key[k]
-        else:
-            rn, row = None, [""] * n
-            row[cm["sicil"]] = sicil
-            by_key[k] = (None, row)
-            appends.append(row)
-        changed = False
-        for key, val in (("ad", ad), ("tc", tc), ("vergi", vg)):
-            val = str(val).strip()
-            if key in cm and val and not row[cm[key]].strip():
-                row[cm[key]] = val
-                changed = True
-        if rn is not None and changed:
-            upd[rn] = row
-    data = []
-    last = col_letter(n - 1)
-    for rn, row in upd.items():
-        data.append({"range": f"A{rn}:{last}{rn}", "values": [_prep(row, tb["header"])]})
-    if appends:
-        start = max([r[0] for r in tb["rows"]], default=tb["hr"]) + 1
-        end = start + len(appends) - 1
-        if end > ws.row_count:
-            ws.add_rows(max(10, end - ws.row_count))
-        data.append({"range": f"A{start}:{last}{end}",
-                     "values": [_prep(r, tb["header"]) for r in appends]})
-    if data:
-        ws.batch_update(data, value_input_option="USER_ENTERED")
-    invalidate(i)
-    return len(appends), len(upd)
+def add_recipient(email, user):
+    email = email.strip().lower()
+    if email in [x.lower() for x in get_recipients()]:
+        return False
+    ws = _settings_ws(create=True)
+    row = len(ws.get_all_values()) + 1
+    ws.update(values=[["HAFTALIK_ALICI", email, user, _now_str()]],
+              range_name=f"A{row}:D{row}", value_input_option="RAW")
+    return True
+
+
+@_locked
+def remove_recipient(email):
+    ws = _settings_ws()
+    if ws is None:
+        return 0
+    n = 0
+    for k, tur, val, _u, _z in settings_rows():
+        if tur == "HAFTALIK_ALICI" and val.lower() == email.strip().lower():
+            ws.update(values=[["", "", "", ""]], range_name=f"A{k}:D{k}", value_input_option="RAW")
+            n += 1
+    return n
+
+
+def get_state(key):
+    for _k, tur, val, _u, z in settings_rows():
+        if tur == key:
+            return val, z
+    return None
+
+
+@_locked
+def set_state(key, value, user=""):
+    ws = _settings_ws(create=True)
+    rows = [r for r in settings_rows() if r[1] == key]
+    line = [key, str(value), user, _now_str()]
+    if rows:
+        k = rows[0][0]
+        ws.update(values=[line], range_name=f"A{k}:D{k}", value_input_option="RAW")
+    else:
+        k = len(ws.get_all_values()) + 1
+        ws.update(values=[line], range_name=f"A{k}:D{k}", value_input_option="RAW")

@@ -175,27 +175,6 @@ def check_people(people):
     return None
 
 
-def collect_for_siciller():
-    """K.İNŞAAT (ek kişi destekli sayfalar) ve KİŞİLER sayfalarındaki sicil, ad, TC, vergi no."""
-    items = []
-    for i, _t in enumerate(sheets.titles()):
-        tb = sheets.get_table(i)
-        sf = fold(tb["title"].strip())
-        if not (sheets.is_linked(tb["title"]) or sf == "kisiler"):
-            continue
-        c = _cols(tb["header"])
-        if "sicil" not in c:
-            continue
-        for _rn, vals, _f in tb["rows"]:
-            sl = split_sicil(vals[c["sicil"]])
-
-            def g(k):
-                return vals[c[k]].strip().replace("\n", " / ") if k in c and len(sl) == 1 else ""
-            for s in sl:
-                items.append((s, g("ad"), g("tc"), g("vergi")))
-    return items
-
-
 def linked_records(key):
     """Bu sicile ait kaçak inşaat kayıtları (ana satır sicili veya ek kişi olarak)."""
     g = sheets.people_groups()
@@ -216,21 +195,3 @@ def linked_records(key):
         if rows:
             out.append({"tb": tb, "rows": rows})
     return out
-
-
-def check_siciller(tb, values, row=None):
-    """SİCİLLER sayfasında sicil boş olamaz ve tekrar edemez."""
-    if fold(tb["title"].strip()) != "siciller":
-        return None
-    c = _cols(tb["header"])
-    if "sicil" not in c:
-        return None
-    s = values[c["sicil"]].strip()
-    if not s:
-        return "Sicil boş olamaz."
-    if len(split_sicil(s)) > 1:
-        return "Tek sicil yaz. Her kişi ayrı satırda olmalı."
-    for rn, vals, _f in tb["rows"]:
-        if rn != row and skey(vals[c["sicil"]]) == skey(s):
-            return f"Sicil {s} zaten kayıtlı (satır {rn})."
-    return None

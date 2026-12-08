@@ -17,3 +17,9 @@ services:
         sync: false
       - key: APP_USERS
         sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: CRON_TOKEN
+        sync: false
