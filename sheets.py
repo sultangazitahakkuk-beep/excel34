@@ -39,6 +39,10 @@ _book = None
 _ws_cache = {"t": 0, "list": []}
 _tables = {}
 _people = {"t": 0, "g": {}}
+_gen = [0]        # her invalidate'te artar: arka plan yenilemesi yazmadan önce okunmuş eski veriyi geri koymasın
+_ver = [0]        # tablolar değiştikçe artar: önbellekli hesaplar için sürüm
+_refreshing = {"on": False}
+_pg = {"t": None, "g": {}}
 _write_lock = threading.Lock()
 
 
@@ -57,7 +61,7 @@ def book():
 
 def worksheets():
     with _lock:
-        if not _ws_cache["list"] or time.time() - _ws_cache["t"] > 300:
+        if not _ws_cache["list"] or time.time() - _ws_cache["t"] > 1800:
             _ws_cache["list"] = _ensure_finance([w for w in book().worksheets() if not w.title.startswith("_")])
             _ws_cache["t"] = time.time()
         return _ws_cache["list"]
@@ -75,24 +79,22 @@ def row_hash(vals):
     return hashlib.sha1("\x1f".join(str(v).strip() for v in vals).encode()).hexdigest()
 
 
-def get_table(i, fresh=False):
-    wl = worksheets()
-    if i < 0 or i >= len(wl):
-        return None
-    ws = wl[i]
-    with _lock:
-        c = _tables.get(i)
-        if c and not fresh and time.time() - c["t"] < TTL:
-            return c
+def data_version():
+    return _ver[0]
 
-    values = ws.get_all_values()
+
+def _title_range(t):
+    return "'" + t.replace("'", "''") + "'"
+
+
+def _build_table(i, ws, values):
     hr = HEADER_ROW.get(fold(ws.title.strip()), 1)
     raw = values[hr - 1] if len(values) >= hr else []
     data = values[hr:]
 
     last = 0
     for j, h in enumerate(raw):
-        if h.strip():
+        if str(h).strip():
             last = max(last, j + 1)
     for r in data:
         for j in range(len(r) - 1, -1, -1):
@@ -103,13 +105,14 @@ def get_table(i, fresh=False):
 
     header = []
     for j in range(last):
-        h = (raw[j] if j < len(raw) else "").replace("\n", " ").strip()
+        h = str(raw[j] if j < len(raw) else "").replace("\n", " ").strip()
         header.append(h or f"Sütun {col_letter(j)}")
 
     rows = []
     for k, r in enumerate(data):
-        r = (list(r) + [""] * last)[:last]
-        if any(str(x).strip() for x in r):
+        r = [str(x) for x in r]
+        r = (r + [""] * last)[:last]
+        if any(x.strip() for x in r):
             rows.append((hr + 1 + k, r, fold(" ".join(r))))
 
     suggest = {}
@@ -123,15 +126,88 @@ def get_table(i, fresh=False):
             if 0 < len(vals) <= 60:
                 suggest[j] = vals
 
-    table = {"t": time.time(), "i": i, "title": ws.title.strip(), "hr": hr,
-             "header": header, "rows": rows, "suggest": suggest}
+    return {"t": time.time(), "i": i, "title": ws.title.strip(), "hr": hr,
+            "header": header, "rows": rows, "suggest": suggest}
+
+
+def _fetch_one(i, ws):
+    table = _build_table(i, ws, ws.get_all_values())
     with _lock:
         _tables[i] = table
+        _ver[0] += 1
     return table
+
+
+def refresh_all():
+    """Tüm sayfaları TEK Google isteğiyle okuyup önbelleğe koyar. Okurken yazma olduysa sonucu atar."""
+    gen0 = _gen[0]
+    wl = worksheets()
+    res = book().values_batch_get([_title_range(w.title) for w in wl])
+    vrs = res.get("valueRanges", [])
+    new = {i: _build_table(i, ws, (vrs[i].get("values", []) if i < len(vrs) else []))
+           for i, ws in enumerate(wl)}
+    with _lock:
+        if _gen[0] != gen0:
+            return False
+        _tables.clear()
+        _tables.update(new)
+        _ver[0] += 1
+    return True
+
+
+def _bg_refresh():
+    """Eski veriyi hemen göstermeye devam ederken arka planda yeniler."""
+    with _lock:
+        if _refreshing["on"]:
+            return
+        _refreshing["on"] = True
+
+    def run():
+        try:
+            refresh_all()
+        except Exception:
+            pass
+        finally:
+            with _lock:
+                _refreshing["on"] = False
+    threading.Thread(target=run, daemon=True).start()
+
+
+def warm():
+    """Önbellek boş ya da eskiyse arka planda ısıt (uyandırma / sağlık kontrolü için)."""
+    with _lock:
+        stale = (not _tables) or any(time.time() - c["t"] > TTL for c in _tables.values())
+    if stale:
+        _bg_refresh()
+
+
+def get_table(i, fresh=False):
+    wl = worksheets()
+    if i < 0 or i >= len(wl):
+        return None
+    with _lock:
+        c = _tables.get(i)
+        empty = not _tables
+    if c is not None and not fresh:
+        if time.time() - c["t"] > TTL:
+            _bg_refresh()  # eski veriyi hemen ver, yenisini arkada oku
+        return c
+    if not fresh and empty:  # soğuk başlangıç: hepsini tek istekte oku
+        try:
+            if refresh_all():
+                with _lock:
+                    c = _tables.get(i)
+                if c is not None:
+                    return c
+        except Exception:
+            pass
+    return _fetch_one(i, wl[i])
 
 
 def invalidate(i=None):
     with _lock:
+        _gen[0] += 1
+        _ver[0] += 1
         _people["t"] = 0
         if i is None:
             _tables.clear()
@@ -229,7 +305,7 @@ def update_row(i, row, values, orig_hash):
     return changes
 
 
-def log(user, action, sheet, row, detail=""):
+def _log_sync(user, action, sheet, row, detail=""):
     """İşlem günlüğü: '_LOG' sayfasına yazar. Hata verirse uygulamayı bozmaz."""
     try:
         b = book()
@@ -242,6 +318,11 @@ def log(user, action, sheet, row, detail=""):
         ws.append_row([now, user, action, sheet, row, detail[:2000]], value_input_option="RAW")
     except Exception:
         pass
+
+
+def log(user, action, sheet, row, detail=""):
+    """İşlem günlüğü arka planda yazılır; kayıt işlemi bunu beklemez."""
+    threading.Thread(target=_log_sync, args=(user, action, sheet, row, detail), daemon=True).start()
 
 
 # ---------- Ek kişiler (ayrı "KİŞİLER" sayfası, S.N. ile eşleşir) ----------
@@ -279,21 +360,20 @@ def _people_ws(create=False):
 
 
 def people_groups():
-    """{(sayfa_fold, S.N.): [(satır, ad, sicil, tc, vergi), ...]}"""
-    with _lock:
-        if time.time() - _people["t"] < TTL:
-            return _people["g"]
+    """{(sayfa_fold, S.N.): [(satır, ad, sicil, tc, vergi), ...]} — KİŞİLER tablosundan (ek istek yok)."""
+    i = find_sheet(fold(PEOPLE_TITLE))
+    if i is None:
+        return {}
+    tb = get_table(i)
+    if tb is None:
+        return {}
+    if _pg["t"] == tb["t"]:
+        return _pg["g"]
     g = {}
-    ws = _people_ws()
-    if ws:
-        for k, r in enumerate(ws.get_all_values()[1:], start=2):
-            r = (list(r) + [""] * 6)[:6]
-            if any(x.strip() for x in r):
-                g.setdefault((fold(r[0].strip()), r[1].strip()), []).append(
-                    (k, r[2].strip(), r[3].strip(), r[4].strip(), r[5].strip()))
-    with _lock:
-        _people["g"] = g
-        _people["t"] = time.time()
+    for rn, vals, _f in tb["rows"]:
+        r = ([str(x).strip() for x in vals] + [""] * 6)[:6]
+        g.setdefault((fold(r[0]), r[1]), []).append((rn, r[2], r[3], r[4], r[5]))
+    _pg["t"], _pg["g"] = tb["t"], g
     return g
 
 
@@ -331,7 +411,8 @@ def save_people(title, old_sn, new_sn, persons):
         data.append({"range": f"A{start}:F{end}", "values": extra})
     if data:
         ws.batch_update(data, value_input_option="USER_ENTERED")
-    invalidate()
+    j = find_sheet(fold(PEOPLE_TITLE))
+    invalidate(j)
 
 
 # ---------- Borç / ödeme sayfaları ----------

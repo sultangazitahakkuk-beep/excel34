@@ -4,7 +4,7 @@ from datetime import datetime
 from functools import wraps
 
 from flask import (Flask, render_template, request, redirect, url_for,
-                   session, flash, abort, send_file)
+                   session, flash, abort, send_file, g)
 from werkzeug.exceptions import HTTPException
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v12"
+APP_VERSION = "v13"
 
 
 def load_users():
@@ -59,6 +59,11 @@ def csrf_token():
 
 
 app.jinja_env.globals["csrf_token"] = csrf_token
+
+
+@app.before_request
+def _start_timer():
+    g.t0 = time.time()
 
 
 @app.before_request
@@ -138,7 +143,25 @@ def _ptext(ps):
     return "\n".join(_pline((a, s, tc, v)) for _r, a, s, tc, v in ps)
 
 
+_memo = {"v": None, "d": {}}
+
+
+def _memoize(key, fn):
+    """Aynı veri sürümü için hesabı bir kez yap (sayfa listeleri/arama hızlansın)."""
+    v = sheets.data_version()
+    if _memo["v"] != v:
+        _memo["v"], _memo["d"] = v, {}
+    d = _memo["d"]
+    if key not in d:
+        d[key] = fn()
+    return d[key]
+
+
 def extra_txt(tb):
+    return _memoize(("ex", tb["i"]), lambda: _extra_txt(tb))
+
+
+def _extra_txt(tb):
     """Ek kişi destekleyen sayfa için {satır no: metin}; diğer sayfalarda None."""
     if not sheets.is_linked(tb["title"]):
         return None
@@ -189,7 +212,8 @@ def ctx_here():
     if request.endpoint in ("add", "edit", "view") and "i" in va:
         parent = url_for("sheet_view", i=va["i"])
     return {"here": request.full_path.rstrip("?"), "back_parent": parent,
-            "app_version": APP_VERSION}
+            "app_version": APP_VERSION,
+            "elapsed": (time.time() - g.t0) if getattr(g, "t0", None) else None}
 
 
 def _ad_ok(tb, values):
@@ -259,6 +283,12 @@ def _ceza_col(tb, linked):
 
 
 def debt_txt(tb, by):
+    if not by:
+        return _debt_txt(tb, by)
+    return _memoize(("debt", tb["i"]), lambda: _debt_txt(tb, by))
+
+
+def _debt_txt(tb, by):
     """Kaçak inşaat satırı -> kişilerin borç / ödeme / kalan özeti (sicil üzerinden)."""
     g = sheets.people_groups()
     sf = sheets.fold(tb["title"].strip())
@@ -879,3 +909,19 @@ def cron_haftalik():
     sheets.set_state("SON_GONDERIM", f"Otomatik · {n} alıcı · başarılı")
     sheets.log("otomatik", "RAPOR E-POSTA", "TÜMÜ", "", ", ".join(to))
     return f"OK: {n} alıcıya gönderildi.", 200
+
+
+@app.route("/saglik")
+def saglik():
+    """Uyandırma / sağlık kontrolü: giriş gerektirmez, veriyi arka planda ısıtır."""
+    try:
+        sheets.warm()
+    except Exception:
+        pass
+    return "ok", 200
+
+
+try:
+    sheets.warm()  # sunucu başlar başlamaz verileri arka planda yükle
+except Exception:
+    pass

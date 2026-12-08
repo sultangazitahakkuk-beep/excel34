@@ -112,3 +112,11 @@ Sayfanın en altında "sürüm vXX" yazar; Render yeni kodu aldı mı diye burad
 - Borç yazılan kişide sicil zorunludur (borç ve ödeme sicil üzerinden takip edilir). Formdan kişi silinir ya da borcu boşaltılırsa o dosyaya bağlı ceza borcu satırı BORÇLAR'dan kalkar.
 - Dosya numarası (S.N.) değişirse BORÇLAR'daki "Dosya ..." açıklaması da güncellenir.
 - Ödemeler ÖDEMELER sayfasından (veya İncele sayfasındaki + Ödeme düğmesiyle) girilir; kalan = borç − ödeme.
+
+## Hız (v13)
+- Veriler artık Google'dan **tek istekle** (tüm sayfalar birlikte) okunur; eskiden her sayfa için ayrı istek vardı.
+- Önbellek süresi (varsayılan 60 sn) dolunca sayfa beklemez: eski veri hemen gösterilir, yenisi arka planda okunur. Kayıt ekleme/düzeltme sonrası ilgili sayfa hemen güncel okunur. Drive'da elle yapılan değişiklik en geç ~1 dk içinde yansır (⟳ ile anında).
+- KİŞİLER, borç ve kalan hesapları sayfa başına yeniden yapılmaz, veri değişene kadar hazır tutulur.
+- İşlem günlüğü (_LOG) arka planda yazılır; kaydet düğmesi bunu beklemez.
+- Sayfanın altında sunucu süresi yazar (örn. "sürüm v13 · 0.04 sn"). Yavaşlık olursa bu sayıya bakılır.
+- `/saglik` adresi giriş istemez, verileri arka planda ısıtır. Render ücretsiz planda uyku sorunu için bu adrese her 10 dakikada bir istek attıran dış bir servis (örn. cron-job.org) kullanılabilir.

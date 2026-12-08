@@ -26,8 +26,14 @@ skey = sheets.skey
 _cols = sheets.colmap
 
 
+_memo = {"pv": None, "pidx": None, "sv": None, "sum": None}
+
+
 def people_index():
     """Tüm sayfalardaki SİCİL sütunlarından {anahtar: {'sicil':..., 'names':[...]}}"""
+    v = sheets.data_version()
+    if _memo["pv"] == v and _memo["pidx"] is not None:
+        return _memo["pidx"]
     idx = {}
     for i, _t in enumerate(sheets.titles()):
         tb = sheets.get_table(i)
@@ -47,10 +53,20 @@ def people_index():
                 for nm in [x.strip() for x in names.split("\n") if x.strip()]:
                     if nm not in e["names"]:
                         e["names"].append(nm)
+    _memo["pv"], _memo["pidx"] = v, idx
     return idx
 
 
 def summary():
+    v = sheets.data_version()
+    if _memo["sv"] == v and _memo["sum"] is not None:
+        return _memo["sum"]
+    res = _summary()
+    _memo["sv"], _memo["sum"] = v, res
+    return res
+
+
+def _summary():
     ib, io_ = sheets.find_sheet(BORC), sheets.find_sheet(ODEME)
     pidx = people_index()
     res = {"ib": ib, "io": io_, "pidx": pidx, "by": {}, "borc": D0, "odeme": D0,
