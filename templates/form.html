@@ -20,6 +20,7 @@
     {% else %}
       <input type="text" id="c{{ j }}" name="c{{ j }}" value="{{ values[j] }}" {% if j in tb.suggest %}list="dl{{ j }}"{% endif %}>
     {% endif %}
+    {% if linked and j == ceza_col %}<div class="mut" style="font-size:12px;margin-top:2px">Kişilerin ceza borçlarının toplamından otomatik yazılır.</div>{% endif %}
     {% if j in tb.suggest %}<datalist id="dl{{ j }}">{% for s in tb.suggest[j] %}<option value="{{ s }}">{% endfor %}</datalist>{% endif %}
   </div>
   {% endif %}
@@ -27,30 +28,46 @@
 
   {% if linked %}
   <div class="ppl">
-    <div class="ppl-h"><b>Kişiler</b> <span class="mut">— ad soyad, sicil, TC ve vergi no. Bu kişiler <b>{{ tb.header[0] }} <span id="dosya-no">{{ values[0] }}</span></b> numaralı kaçak inşaat dosyasıyla eşleşir. Birden fazla kişi için “+ Kişi ekle”.</span></div>
+    <div class="ppl-h"><b>Kişiler</b> <span class="mut">— ad soyad, sicil, TC, vergi no ve ceza borcu. Bu kişiler <b>{{ tb.header[0] }} <span id="dosya-no">{{ values[0] }}</span></b> numaralı kaçak inşaat dosyasıyla eşleşir. Birden fazla kişi için “+ Kişi ekle”.</span></div>
     <div id="pk-rows">
-      {% for a, s, tc, v in people %}
-      <div class="pr"><input type="text" class="nm" name="pk_ad" value="{{ a }}" placeholder="Ad soyad"><input type="text" name="pk_sicil" value="{{ s }}" placeholder="Sicil"><input type="text" name="pk_tc" value="{{ tc }}" placeholder="TC kimlik no" inputmode="numeric"><input type="text" name="pk_vergi" value="{{ v }}" placeholder="Vergi no" inputmode="numeric"><button type="button" class="sec pk-del" aria-label="Kişiyi sil">✕</button></div>
+      {% for a, s, tc, v, b in people %}
+      <div class="pr"><input type="text" class="nm" name="pk_ad" value="{{ a }}" placeholder="Ad soyad"><input type="text" name="pk_sicil" value="{{ s }}" placeholder="Sicil"><input type="text" name="pk_tc" value="{{ tc }}" placeholder="TC kimlik no" inputmode="numeric"><input type="text" name="pk_vergi" value="{{ v }}" placeholder="Vergi no" inputmode="numeric"><input type="text" name="pk_borc" value="{{ b }}" placeholder="Ceza borcu ₺" inputmode="decimal"><button type="button" class="sec pk-del" aria-label="Kişiyi sil">✕</button></div>
       {% endfor %}
     </div>
     <button type="button" class="sec" id="pk-add">+ Kişi ekle</button>
-    <div class="mut" style="font-size:12px;margin-top:6px">Kişiler “KİŞİLER” sayfasına dosya numarasıyla bağlanarak yazılır; sicili olanlar “SİCİLLER” sayfasına da eklenir.</div>
+    <div class="mut" style="font-size:12px;margin-top:6px">Kişiler “KİŞİLER” sayfasına dosya numarasıyla bağlanır. Ceza borçları sicil üzerinden “BORÇLAR” sayfasına yazılır (borç türü: Kaçak inşaat cezası, açıklama: Dosya numarası). Ödemeler ÖDEMELER sayfasından girilir.</div>
   </div>
   <script>
   (function(){
     var box=document.getElementById('pk-rows');
-    function bind(r){r.querySelector('.pk-del').addEventListener('click',function(){r.remove();});}
+    var CEZA={{ ceza_col if ceza_col is not none else 'null' }};
+    function parse(v){v=(v||'').replace(/[^\d.,]/g,'');if(!v)return NaN;
+      if(v.indexOf(',')>-1&&v.indexOf('.')>-1){if(v.lastIndexOf(',')>v.lastIndexOf('.'))v=v.replace(/\./g,'').replace(',','.');else v=v.replace(/,/g,'');}
+      else if(v.indexOf(',')>-1){v=v.replace(',','.');}
+      else if(/^\d{1,3}(\.\d{3})+$/.test(v)){v=v.replace(/\./g,'');}
+      return parseFloat(v);}
+    function fmt(n){return n.toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});}
+    function recalc(){
+      if(CEZA===null)return;
+      var c=document.getElementById('c'+CEZA);if(!c)return;
+      var sum=0,any=false;
+      Array.prototype.forEach.call(box.querySelectorAll('input[name=pk_borc]'),function(i){var n=parse(i.value);if(!isNaN(n)&&n>0){sum+=n;any=true;}});
+      if(any){c.value=fmt(sum);c.readOnly=true;}else{c.readOnly=false;}
+    }
+    function bind(r){r.querySelector('.pk-del').addEventListener('click',function(){r.remove();recalc();});}
     Array.prototype.forEach.call(box.children,bind);
+    box.addEventListener('input',recalc);
     var c0=document.getElementById('c0'),dn=document.getElementById('dosya-no');
     if(c0&&dn){c0.addEventListener('input',function(){dn.textContent=c0.value;});}
-    function inp(name,ph,cls,num){var i=document.createElement('input');i.type='text';i.name=name;i.placeholder=ph;if(cls)i.className=cls;if(num)i.inputMode='numeric';return i;}
+    function inp(name,ph,cls,mode){var i=document.createElement('input');i.type='text';i.name=name;i.placeholder=ph;if(cls)i.className=cls;if(mode)i.inputMode=mode;return i;}
     document.getElementById('pk-add').addEventListener('click',function(){
       var d=document.createElement('div');d.className='pr';
-      var a=inp('pk_ad','Ad soyad','nm',false);
+      var a=inp('pk_ad','Ad soyad','nm','');
       var b=document.createElement('button');b.type='button';b.className='sec pk-del';b.setAttribute('aria-label','Kişiyi sil');b.textContent='✕';
-      d.appendChild(a);d.appendChild(inp('pk_sicil','Sicil','',false));d.appendChild(inp('pk_tc','TC kimlik no','',true));d.appendChild(inp('pk_vergi','Vergi no','',true));d.appendChild(b);
+      d.appendChild(a);d.appendChild(inp('pk_sicil','Sicil','',''));d.appendChild(inp('pk_tc','TC kimlik no','','numeric'));d.appendChild(inp('pk_vergi','Vergi no','','numeric'));d.appendChild(inp('pk_borc','Ceza borcu ₺','','decimal'));d.appendChild(b);
       box.appendChild(d);bind(d);a.focus();
     });
+    recalc();
   })();
   </script>
   {% endif %}
