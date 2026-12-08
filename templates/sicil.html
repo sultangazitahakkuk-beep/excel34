@@ -11,16 +11,23 @@
   <div class="card"><div class="n">Toplam ödeme</div><h3>{{ e.odeme|tl }} ₺</h3></div>
   <div class="card"><div class="n">Kalan</div><h3 style="color:{{ 'var(--err)' if e.kalan > 0 else 'var(--ok)' }}">{{ e.kalan|tl }} ₺</h3></div>
 </div>
+<h3>Kaçak inşaat kayıtları</h3>
+{% for r in recs %}
+<div class="tw" style="margin-bottom:12px"><table>
+  <tr><th></th>{% for h in r.tb.header %}<th>{{ h }}</th>{% endfor %}</tr>
+  {% for rn, vals in r.rows %}<tr><td class="act"><a href="{{ url_for('view', i=r.tb.i, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=r.tb.i, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table></div>
+{% else %}<p class="mut">Bu sicile bağlı kaçak inşaat kaydı bulunamadı.</p>{% endfor %}
 <h3>Borçlar</h3>
 <div class="tw" style="margin-bottom:18px"><table>
   {% if fin.tb_borc %}<tr><th></th>{% for h in fin.tb_borc.header %}<th>{{ h }}</th>{% endfor %}</tr>
-  {% for rn, vals in e.borclar %}<tr><td><a href="{{ url_for('edit', i=fin.ib, row=rn) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>
+  {% for rn, vals in e.borclar %}<tr><td class="act"><a href="{{ url_for('view', i=fin.ib, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.ib, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>
   {% else %}<tr><td class="mut">Borç kaydı yok.</td></tr>{% endfor %}{% endif %}
 </table></div>
 <h3>Ödemeler</h3>
 <div class="tw" style="margin-bottom:18px"><table>
   {% if fin.tb_odeme %}<tr><th></th>{% for h in fin.tb_odeme.header %}<th>{{ h }}</th>{% endfor %}</tr>
-  {% for rn, vals in e.odemeler %}<tr><td><a href="{{ url_for('edit', i=fin.io, row=rn) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>
+  {% for rn, vals in e.odemeler %}<tr><td class="act"><a href="{{ url_for('view', i=fin.io, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.io, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>
   {% else %}<tr><td class="mut">Ödeme kaydı yok.</td></tr>{% endfor %}{% endif %}
 </table></div>
 {% else %}

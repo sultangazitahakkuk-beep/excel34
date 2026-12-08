@@ -9,11 +9,11 @@
   <a class="btn" href="{{ url_for('add', i=tb.i) }}">+ Yeni kayıt</a>
 </div>
 <div class="tw"><table>
-  <tr><th></th>{% for h in tb.header %}<th>{{ h }}</th>{% endfor %}{% if extra is not none %}<th>EK KİŞİLER</th>{% endif %}</tr>
+  <tr><th></th>{% for h in tb.header %}<th>{{ h }}</th>{% endfor %}{% if extra is not none %}<th>KİŞİLER (SİCİL / TC)</th>{% endif %}{% if debt is not none %}<th>BORÇ / KALAN</th>{% endif %}</tr>
   {% for rn, vals, _f in rows %}
-  <tr><td><a href="{{ url_for('edit', i=tb.i, row=rn) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}{% if extra is not none %}<td>{{ extra.get(rn, '') }}</td>{% endif %}</tr>
+  <tr><td class="act"><a href="{{ url_for('view', i=tb.i, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=tb.i, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}{% if extra is not none %}<td>{{ extra.get(rn, '') }}</td>{% endif %}{% if debt is not none %}<td>{{ debt.get(rn, '') }}</td>{% endif %}</tr>
   {% else %}
-  <tr><td colspan="{{ tb.header|length + 2 }}" class="mut">Kayıt bulunamadı.</td></tr>
+  <tr><td colspan="{{ tb.header|length + 3 }}" class="mut">Kayıt bulunamadı.</td></tr>
   {% endfor %}
 </table></div>
 {% if pages > 1 %}

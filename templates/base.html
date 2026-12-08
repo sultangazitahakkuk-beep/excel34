@@ -19,8 +19,13 @@
   <a href="{{ url_for('rapor') }}">📊 Rapor</a>
   {% for i, t in nav_sheets %}<a href="{{ url_for('sheet_view', i=i) }}">{{ t }}</a>{% endfor %}
 </nav>
+{% if request.endpoint != 'index' %}
+<div class="backbar">{% if back is defined and back %}<a class="btn sec" href="{{ back }}">← Geri</a>{% else %}<a class="btn sec" href="{{ back_parent }}" onclick="if(history.length>1&&document.referrer.indexOf(location.host)>-1){history.back();return false;}">← Geri</a>{% endif %}</div>
+{% endif %}
 {% endif %}
 <main>
 {% with m = get_flashed_messages(with_categories=true) %}{% for c, t in m %}<div class="flash {{ c }}">{{ t }}</div>{% endfor %}{% endwith %}
 {% block body %}{% endblock %}
-</main></body></html>
+</main>
+<div class="ver">Kaçak İnşaat Takip · sürüm {{ app_version }}</div>
+</body></html>

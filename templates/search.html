@@ -1,21 +1,17 @@
 {% extends "base.html" %}{% block body %}
 <div class="bar"><h2>Arama{% if q %}: “{{ q }}”{% endif %}</h2></div>
-{% if not q %}<p class="mut">Yukarıdaki kutuya aranacak ifadeyi yazın. Sicil, isim, TC veya vergi no yazabilirsin. Türkçe karakter şart değil (ilgun = İLGÜN).</p>{% endif %}
-{% if cands %}
-<h3>Sicil kartları <span class="mut" style="font-size:14px">(borç ve kalan)</span></h3>
-<div class="tw" style="margin-bottom:18px"><table>
-  <tr><th>SİCİL</th><th>ADI SOYADI</th><th>TC / VERGİ NO</th><th>KALAN</th></tr>
-  {% for c in cands %}<tr><td><a href="{{ url_for('sicil', s=c.sicil) }}">{{ c.sicil }}</a></td><td>{{ c.ad }}</td><td>{{ c.tc }}{% if c.tc and c.vergi %} / {% endif %}{{ c.vergi }}</td><td>{% if c.kalan is not none %}<b>{{ c.kalan|tl }}</b>{% endif %}</td></tr>{% endfor %}
-</table></div>
-{% endif %}
+{% if not q %}<p class="mut">Sicil, isim, TC veya vergi no yazabilirsin. Türkçe karakter şart değil (ilgun = İLGÜN).</p>{% endif %}
+{% if q and results %}<p class="mut">Kişi, sicil, borç ve ödeme kayıtları ilgili <b>kaçak inşaat dosyasının</b> yanında gösterilir. Ayrıntı için <b>İncele</b>.</p>{% endif %}
 {% for r in results %}
-  <h3>{{ r.tb.title }} <span class="mut" style="font-size:14px">({{ r.total }} sonuç{% if r.total > r.rows|length %}, ilk {{ r.rows|length }} gösteriliyor — <a href="{{ url_for('sheet_view', i=r.tb.i, q=q) }}">tümü</a>{% endif %})</span></h3>
+  <h3>{{ r.tb.title }}{% if r.kind == 'dosya' %} — dosyalar{% elif r.kind == 'orphan' %} — dosyaya bağlı olmayan kayıtlar{% endif %}
+    <span class="mut" style="font-size:14px">({{ r.total }} sonuç{% if r.total > r.rows|length %}, ilk {{ r.rows|length }} gösteriliyor{% if r.kind != 'orphan' %} — <a href="{{ url_for('sheet_view', i=r.tb.i, q=q) }}">tümü</a>{% endif %}{% endif %})</span></h3>
+  {% if r.kind == 'orphan' %}<p class="mut" style="margin-top:0">Bu kayıtların siciline bağlı bir kaçak inşaat dosyası bulunamadı.</p>{% endif %}
   <div class="tw" style="margin-bottom:18px"><table>
-    <tr><th></th>{% for h in r.tb.header %}<th>{{ h }}</th>{% endfor %}{% if r.extra is not none %}<th>EK KİŞİLER</th>{% endif %}</tr>
+    <tr><th></th>{% for h in r.tb.header %}<th>{{ h }}</th>{% endfor %}{% if r.extra is not none %}<th>KİŞİLER (SİCİL / TC)</th>{% endif %}{% if r.debt is not none %}<th>BORÇ / KALAN</th>{% endif %}</tr>
     {% for rn, vals, _f in r.rows %}
-    <tr><td><a href="{{ url_for('edit', i=r.tb.i, row=rn) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}{% if r.extra is not none %}<td>{{ r.extra.get(rn, '') }}</td>{% endif %}</tr>
+    <tr><td class="act"><a href="{{ url_for('view', i=r.tb.i, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=r.tb.i, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}{% if r.extra is not none %}<td>{{ r.extra.get(rn, '') }}</td>{% endif %}{% if r.debt is not none %}<td>{{ r.debt.get(rn, '') }}</td>{% endif %}</tr>
     {% endfor %}
   </table></div>
 {% endfor %}
-{% if q and not results and not cands %}<p class="mut">Hiçbir sayfada sonuç bulunamadı.</p>{% endif %}
+{% if q and not results %}<p class="mut">Hiçbir sayfada sonuç bulunamadı.</p>{% endif %}
 {% endblock %}
