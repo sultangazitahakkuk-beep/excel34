@@ -27,5 +27,5 @@
 {% with m = get_flashed_messages(with_categories=true) %}{% for c, t in m %}<div class="flash {{ c }}">{{ t }}</div>{% endfor %}{% endwith %}
 {% block body %}{% endblock %}
 </main>
-<div class="ver">Kaçak İnşaat Takip · sürüm {{ app_version }}</div>
+<div class="ver">Kaçak İnşaat Takip · sürüm {{ app_version }}{% if elapsed is not none %} · {{ '%.2f'|format(elapsed) }} sn{% endif %}</div>
 </body></html>
