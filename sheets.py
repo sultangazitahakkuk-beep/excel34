@@ -161,10 +161,18 @@ def next_number(tb):
 _ID_COL = re.compile(r"\btc\b|kimlik|vergi no|sicil|evrak")
 
 
-def _prep(values, header, numeric=()):
+_CEZA_NUM = re.compile(r"\s*[\d.,]+\s*(tl|₺|try)?\s*", re.I)
+
+
+def _prep(values, header, numeric=(), strict=()):
     out = []
     for j, (v, h) in enumerate(zip(values, header)):
         v = str(v).strip()
+        if j in strict and _CEZA_NUM.fullmatch(v):
+            d = to_dec(v)
+            if d is not None:
+                out.append(float(d) if d % 1 else int(d))
+                continue
         if j in numeric:
             d = to_dec(v)
             if d is not None:
@@ -193,7 +201,7 @@ def append_row(i, values):
         ws.add_rows(max(10, row - ws.row_count))
     n = len(tb["header"])
     rng = f"A{row}:{col_letter(n - 1)}{row}"
-    ws.update(values=[_prep(values, tb["header"], _num_cols(tb))], range_name=rng,
+    ws.update(values=[_prep(values, tb["header"], _num_cols(tb), _ceza_cols(tb))], range_name=rng,
               value_input_option="USER_ENTERED")
     invalidate(i)
     return row
@@ -211,7 +219,7 @@ def update_row(i, row, values, orig_hash):
     if row_hash(live) != orig_hash:
         invalidate(i)
         raise Conflict()
-    ws.update(values=[_prep(values, tb["header"], _num_cols(tb))], range_name=rng,
+    ws.update(values=[_prep(values, tb["header"], _num_cols(tb), _ceza_cols(tb))], range_name=rng,
               value_input_option="USER_ENTERED")
     invalidate(i)
     changes = []
@@ -371,6 +379,13 @@ def _num_cols(tb):
     return set()
 
 
+def _ceza_cols(tb):
+    """Kişi/borç bağlantılı sayfalarda CEZA TUTARI sayı olarak yazılsın (yerel ayardan bağımsız)."""
+    if is_linked(tb["title"]):
+        return {j for j, h in enumerate(tb["header"]) if "ceza" in fold(h)}
+    return set()
+
+
 def to_dec(v):
     """'8000', '8.000,50', '8,000.50', 8000.5 -> Decimal. Çözülemezse None. (Tek ayraç: virgül=ondalık; 3'lü nokta=binlik)"""
     if v is None:
@@ -424,6 +439,8 @@ def colmap(header):
             d["tc"] = j
         elif ("vergi" in f or re.search(r"\bvkn\b", f)) and "vergi" not in d:
             d["vergi"] = j
+        elif "ceza" in f and "ceza" not in d:
+            d["ceza"] = j
     return d
 
 
@@ -507,3 +524,86 @@ def set_state(key, value, user=""):
     else:
         k = len(ws.get_all_values()) + 1
         ws.update(values=[line], range_name=f"A{k}:D{k}", value_input_option="RAW")
+
+
+# ---------- Kaçak inşaat cezası borçları -> BORÇLAR sayfası (sicil + dosya no ile bağlı) ----------
+CEZA_TUR = "Kaçak inşaat cezası"
+
+
+def borc_cols(header):
+    tur = ack = None
+    for j, h in enumerate(header):
+        f = fold(h)
+        if tur is None and "borc turu" in f:
+            tur = j
+        if ack is None and ("aciklama" in f or "k.no" in f):
+            ack = j
+    return tur, ack
+
+
+@_locked
+def sync_ceza_borc(old_sn, new_sn, items):
+    """items: [(sicil, ad, tutar_metni)]. BORÇLAR'da 'Kaçak inşaat cezası' + 'Dosya <S.N.>' satırlarını
+    forma eşitler: var olanı günceller, yeniyi ekler, formdan kalkanı boşaltır. Diğer borç satırlarına dokunmaz."""
+    i = find_sheet("borclar")
+    if i is None:
+        return 0
+    tb = get_table(i, fresh=True)
+    ws = worksheets()[i]
+    cm = colmap(tb["header"])
+    tur, ack = borc_cols(tb["header"])
+    if "sicil" not in cm or "tutar" not in cm or tur is None or ack is None:
+        return 0
+    old_marker = f"Dosya {str(old_sn).strip()}"
+    new_marker = f"Dosya {str(new_sn).strip()}"
+    n = len(tb["header"])
+    last = col_letter(n - 1)
+    existing = {}
+    for rn, vals, _f in tb["rows"]:
+        if fold(vals[tur]).strip() == fold(CEZA_TUR) and vals[ack].strip() == old_marker:
+            existing.setdefault(skey(vals[cm["sicil"]]), (rn, list(vals)))
+    wanted = {}
+    for sc, ad, tutar in items:
+        wanted[skey(sc)] = (sc.strip(), ad.strip(), tutar)
+    data, appends, changed = [], [], 0
+    for key, (rn, vals) in existing.items():
+        if key in wanted:
+            sc, ad, tutar = wanted[key]
+            row = list(vals)
+            row[cm["sicil"]] = sc
+            if "ad" in cm and ad:
+                row[cm["ad"]] = ad
+            row[cm["tutar"]] = tutar
+            row[ack] = new_marker
+            if row != vals:
+                data.append({"range": f"A{rn}:{last}{rn}", "values": [_prep(row, tb["header"], _num_cols(tb))]})
+                changed += 1
+        else:
+            data.append({"range": f"A{rn}:{last}{rn}", "values": [[""] * n]})
+            changed += 1
+    today = datetime.datetime.now(TZ).strftime("%d.%m.%Y")
+    for key, (sc, ad, tutar) in wanted.items():
+        if key in existing:
+            continue
+        row = [""] * n
+        row[cm["sicil"]] = sc
+        if "ad" in cm:
+            row[cm["ad"]] = ad
+        row[tur] = CEZA_TUR
+        if "tarih" in cm:
+            row[cm["tarih"]] = today
+        row[ack] = new_marker
+        row[cm["tutar"]] = tutar
+        appends.append(row)
+        changed += 1
+    if appends:
+        start = max([r[0] for r in tb["rows"]], default=tb["hr"]) + 1
+        end = start + len(appends) - 1
+        if end > ws.row_count:
+            ws.add_rows(max(10, end - ws.row_count))
+        data.append({"range": f"A{start}:{last}{end}",
+                     "values": [_prep(r, tb["header"], _num_cols(tb)) for r in appends]})
+    if data:
+        ws.batch_update(data, value_input_option="USER_ENTERED")
+    invalidate(i)
+    return changed

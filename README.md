@@ -105,3 +105,10 @@ Sayfanın en altında "sürüm vXX" yazar; Render yeni kodu aldı mı diye burad
 2. **Render ortam değişkenleri**: `SMTP_USER` (gönderen Gmail adresi), `SMTP_PASSWORD` (16 haneli kod), `CRON_TOKEN` (uzun rastgele bir yazı). İstersen `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`.
 3. **GitHub gizli anahtarları**: repo → Settings → Secrets and variables → Actions → New repository secret: `CRON_TOKEN` (Render'dakiyle aynı) ve `SITE_URL` (örn. https://kacak-insaat-web.onrender.com, sonunda / olmasın).
 4. `.github/workflows/haftalik-rapor.yml` dosyası repoda olmalı. Actions sekmesinden **Run workflow** ile hemen denenebilir.
+
+## Kişi başına ceza borcu
+- K.İNŞAAT formunda her kişinin satırında **Ceza borcu ₺** alanı var. Borç, sicil üzerinden **BORÇLAR** sayfasına yazılır (borç türü: Kaçak inşaat cezası, açıklama: "Dosya <S.N.>"). BORÇLAR sayfası olduğu gibi kalır; oradan başka borçlar elle girilebilir, onlara dokunulmaz.
+- **CEZA TUTARI** kişilerin ceza borçlarının toplamından otomatik yazılır (alan kilitlenir). Hiçbir kişiye borç yazılmamışsa CEZA TUTARI elle girilebilir.
+- Borç yazılan kişide sicil zorunludur (borç ve ödeme sicil üzerinden takip edilir). Formdan kişi silinir ya da borcu boşaltılırsa o dosyaya bağlı ceza borcu satırı BORÇLAR'dan kalkar.
+- Dosya numarası (S.N.) değişirse BORÇLAR'daki "Dosya ..." açıklaması da güncellenir.
+- Ödemeler ÖDEMELER sayfasından (veya İncele sayfasındaki + Ödeme düğmesiyle) girilir; kalan = borç − ödeme.

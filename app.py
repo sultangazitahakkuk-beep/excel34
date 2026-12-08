@@ -1,4 +1,5 @@
 import os, io, re, secrets, hmac, time
+from decimal import Decimal
 from datetime import datetime
 from functools import wraps
 
@@ -35,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v11"
+APP_VERSION = "v12"
 
 
 def load_users():
@@ -158,14 +159,21 @@ def people_of(tb, sn):
     return [(a, s, tc, v) for _r, a, s, tc, v in g.get((sheets.fold(tb["title"].strip()), sn), [])]
 
 
-def read_people():
-    cols = [request.form.getlist(k) for k in ("pk_ad", "pk_sicil", "pk_tc", "pk_vergi")]
+def _people_rows():
+    """Formdaki kişi satırları: (ad, sicil, tc, vergi, ceza borcu). Eksik alanlar boş sayılır."""
+    cols = [request.form.getlist(k) for k in ("pk_ad", "pk_sicil", "pk_tc", "pk_vergi", "pk_borc")]
+    n = max(len(c) for c in cols)
+    cols = [c + [""] * (n - len(c)) for c in cols]
     out = []
     for row in zip(*cols):
         row = tuple(x.strip() for x in row)
         if any(row):
             out.append(row)
     return out
+
+
+def read_people():
+    return [r[:4] for r in _people_rows()]
 
 
 def safe_back(v):
@@ -212,6 +220,42 @@ def seed_people(tb, vals):
     if len(names) <= 1:
         return [(names[0] if names else "", one("sicil"), one("tc"), one("vergi"))]
     return [(n, "", "", "") for n in names]
+
+
+def apply_debts(tb, values, rows5):
+    """Kişi başına ceza borcunu doğrular; CEZA TUTARI'nı toplamdan yazar. (values, hata, items) döner."""
+    items, total = [], Decimal(0)
+    for a, sc, _tc, _vg, b in rows5:
+        if not b.strip():
+            continue
+        who = a or sc or "Kişi"
+        d = sheets.to_dec(b)
+        if d is None or d <= 0:
+            return values, f"{who}: borç tutarı geçersiz (örn. 5000 veya 5.000,50).", []
+        if not sc.strip():
+            return values, f"{who} için borç yazdın ama sicil boş. Borç sicil üzerinden takip edilir.", []
+        if len(finance.split_sicil(sc)) > 1:
+            return values, f"{who}: tek sicil yaz.", []
+        items.append((sc.strip(), a, f"{d:.2f}".replace(".", ",")))
+        total += d
+    c = finance._cols(tb["header"])
+    if items and "ceza" in c:
+        values = list(values)
+        values[c["ceza"]] = f"{total:.2f}".replace(".", ",")
+    return values, None, items
+
+
+def with_debts(people4, sn):
+    ceza = finance.ceza_rows(sn)
+    out = []
+    for a, sc, tc, vg in people4:
+        d = ceza.get(finance.skey(sc)) if sc else None
+        out.append((a, sc, tc, vg, finance.tl(d) if d else ""))
+    return out
+
+
+def _ceza_col(tb, linked):
+    return finance._cols(tb["header"]).get("ceza") if linked else None
 
 
 def debt_txt(tb, by):
@@ -393,11 +437,12 @@ def add(i):
     n = len(tb["header"])
     linked = sheets.is_linked(tb["title"])
     fin = finance.is_finance(tb["title"])
-    people = []
+    people, people_ui, items = [], [], []
     back = safe_back(request.values.get("back"))
     if request.method == "POST":
         values = read_form(n)
-        people = read_people() if linked else []
+        rows5 = _people_rows() if linked else []
+        people, people_ui = [r[:4] for r in rows5], rows5
         if linked:
             values = apply_names(tb, values, people)
         sn = values[0].strip()
@@ -414,6 +459,8 @@ def add(i):
             err = "Kişileri dosyayla eşleştirmek için S.N. (dosya no) dolu olmalı."
         if not err:
             err = finance.check_ids(tb, values) or finance.check_people(people)
+        if not err and linked:
+            values, err, items = apply_debts(tb, values, rows5)
         if err:
             flash(err, "err")
         else:
@@ -422,6 +469,10 @@ def add(i):
             if linked and people:
                 sheets.save_people(tb["title"], sn, sn, people)
                 detail += " | KİŞİLER: " + "; ".join(_pline(p) for p in people)
+            if linked:
+                sheets.sync_ceza_borc(sn, sn, items)
+                if items:
+                    detail += " | CEZA BORCU: " + "; ".join(f"{sc} {t}" for sc, _a, t in items)
             sheets.log(session["user"], "EKLE", tb["title"], row, detail)
             flash(f"Kayıt eklendi (satır {row}).", "ok")
             if back:
@@ -433,11 +484,12 @@ def add(i):
         values = [""] * n
         values[0] = sheets.next_number(tb)
         if linked:
-            people = [("", "", "", "")]
+            people_ui = [("", "", "", "", "")]
         if fin:
             values = finance.prefill(tb, values, request.args, _today())
     return render_template("form.html", tb=tb, values=values, mode="add", row=None,
-                           orig="", linked=linked, people=people, ad_col=_ad_col(tb, linked), back=back)
+                           orig="", linked=linked, people=people_ui, ad_col=_ad_col(tb, linked),
+                           ceza_col=_ceza_col(tb, linked), back=back)
 
 
 @app.route("/sheet/<int:i>/view/<int:row>")
@@ -493,7 +545,9 @@ def edit(i, row):
     back = safe_back(request.values.get("back"))
     if request.method == "POST":
         values = read_form(n)
-        people = read_people() if linked else []
+        rows5 = _people_rows() if linked else []
+        people = [r[:4] for r in rows5]
+        items = []
         if linked:
             values = apply_names(tb, values, people)
         new_sn = values[0].strip()
@@ -510,11 +564,13 @@ def edit(i, row):
                 err = "Kişileri dosyayla eşleştirmek için S.N. (dosya no) dolu olmalı."
         if not err:
             err = finance.check_ids(tb, values) or finance.check_people(people)
+        if not err and linked:
+            values, err, items = apply_debts(tb, values, rows5)
         if err:
             flash(err, "err")
             return render_template("form.html", tb=tb, values=values, mode="edit", row=row,
-                                   orig=request.form.get("orig", ""), linked=linked, people=people,
-                                   ad_col=_ad_col(tb, linked), back=back)
+                                   orig=request.form.get("orig", ""), linked=linked, people=rows5,
+                                   ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), back=back)
         try:
             changes = sheets.update_row(i, row, values, request.form.get("orig", ""))
         except sheets.Conflict:
@@ -525,6 +581,8 @@ def edit(i, row):
             sheets.save_people(tb["title"], old_sn, new_sn, people)
             if people != old_people:
                 changes.append("Kişiler: " + ("; ".join(_pline(p) for p in people) or "(yok)"))
+            if sheets.sync_ceza_borc(old_sn, new_sn, items):
+                changes.append("Ceza borçları (BORÇLAR): " + ("; ".join(f"{sc} {t}" for sc, _a, t in items) or "(yok)"))
         if changes:
             sheets.log(session["user"], "DÜZELT", tb["title"], row, " ; ".join(changes))
             flash("Kayıt güncellendi.", "ok")
@@ -537,8 +595,9 @@ def edit(i, row):
         return redirect(url_for("sheet_view", i=i, q=request.form.get("back_q", "")))
     return render_template("form.html", tb=tb, values=cur[1], mode="edit", row=row,
                            orig=sheets.row_hash(cur[1]), linked=linked,
-                           people=(old_people or seed_people(tb, cur[1])) if linked else [],
-                           ad_col=_ad_col(tb, linked), back=back)
+                           people=((with_debts(old_people, old_sn) if old_people
+                                    else [p + ("",) for p in seed_people(tb, cur[1])]) if linked else []),
+                           ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), back=back)
 
 
 # ===================== RAPOR (Excel indirme + e-posta) =====================
