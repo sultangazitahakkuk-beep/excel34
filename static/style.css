@@ -43,3 +43,10 @@ nav.tabs a:hover{border-color:var(--pri);color:var(--pri)}
 .pr .nm{grid-column:1/-1}
 .pr input{min-width:0;width:100%}
 @media (max-width:520px){.pr{grid-template-columns:repeat(2,minmax(0,1fr))}}
+td.act{white-space:nowrap}
+.dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.dl .k{font-size:12px;color:var(--mut);margin-bottom:2px}
+.dl .v{white-space:pre-line;font-size:16px}
+.backbar{max-width:1200px;margin:10px auto 0;padding:0 14px}
+.person{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.ver{text-align:center;color:var(--mut);font-size:12px;margin:28px 0 18px}
