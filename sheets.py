@@ -123,10 +123,12 @@ def _build_table(i, ws, values):
     suggest = {}
     for j, h in enumerate(header):
         fh = fold(h)
-        if "durum" in fh or "mahalle" in fh or "borc turu" in fh:
+        if "durum" in fh or "mahalle" in fh or "borc turu" in fh or "iptal turu" in fh:
             vals = {r[1][j].strip() for r in rows if r[1][j].strip()}
             if "borc turu" in fh:
                 vals |= set(DEFAULT_BORC_TURU)
+            if "iptal turu" in fh:
+                vals |= set(DEFAULT_IPTAL_TURU)
             vals = sorted(vals)
             if 0 < len(vals) <= 60:
                 suggest[j] = vals
@@ -426,8 +428,10 @@ def save_people(title, old_sn, new_sn, persons):
 FINANCE_SHEETS = {
     "BORÇLAR": ["SİCİL", "ADI SOYADI", "BORÇ TÜRÜ", "TARİH", "K.NO./AÇIKLAMA", "TUTAR"],
     "ÖDEMELER": ["SİCİL", "ADI SOYADI", "TARİH", "MAKBUZ NO", "AÇIKLAMA", "TUTAR"],
+    "İPTALLER": ["SİCİL", "ADI SOYADI", "TARİH", "İPTAL TÜRÜ", "K.NO./AÇIKLAMA", "TUTAR"],
 }
 FIN_KEYS = {fold(t) for t in FINANCE_SHEETS}
+DEFAULT_IPTAL_TURU = ["TAM İPTAL", "KISMİ İPTAL"]
 DEFAULT_BORC_TURU = ["Kaçak inşaat cezası", "İdari para cezası", "Emlak vergisi",
                      "Ecrimisil / kira bedeli", "Otopark", "GOP ödemesi"]
 _ensured = {"done": False}
@@ -709,3 +713,42 @@ def set_cells(i, cells):
     ws.batch_update(data, value_input_option="USER_ENTERED")
     invalidate(i)
     return len(cells)
+
+
+def col_find(header, *needles):
+    """Başlığı verilen parçaların (fold) hepsini içeren ilk sütunun yeri (yoksa None)."""
+    for j, h in enumerate(header):
+        f = fold(h)
+        if all(n in f for n in needles):
+            return j
+    return None
+
+
+@_locked
+def append_rows(i, rows):
+    """Birden fazla satırı tek yazmayla sayfanın sonuna ekler. İlk satırın numarasını döner."""
+    if not rows:
+        return None
+    tb = get_table(i, fresh=True)
+    ws = worksheets()[i]
+    n = len(tb["header"])
+    last = col_letter(n - 1)
+    start = max([r[0] for r in tb["rows"]], default=tb["hr"]) + 1
+    end = start + len(rows) - 1
+    if end > ws.row_count:
+        ws.add_rows(max(10, end - ws.row_count))
+    data = [{"range": f"A{start}:{last}{end}",
+             "values": [_prep(r, tb["header"], _num_cols(tb), _ceza_cols(tb)) for r in rows]}]
+    ws.batch_update(data, value_input_option="USER_ENTERED")
+    invalidate(i)
+    return start
+
+
+@_locked
+def clear_row(i, row):
+    """Satırın tüm hücrelerini boşaltır (satır numaraları kaymasın diye satır silinmez)."""
+    tb = get_table(i, fresh=True)
+    ws = worksheets()[i]
+    n = len(tb["header"])
+    ws.update(values=[[""] * n], range_name=f"A{row}:{col_letter(n - 1)}{row}", value_input_option="RAW")
+    invalidate(i)

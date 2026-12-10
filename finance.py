@@ -8,10 +8,11 @@ fold = sheets.fold
 D0 = Decimal(0)
 BORC = "borclar"
 ODEME = "odemeler"
+IPTAL = "iptaller"
 
 
 def is_finance(title):
-    return fold(title.strip()) in (BORC, ODEME)
+    return fold(title.strip()) in (BORC, ODEME, IPTAL)
 
 
 def tl(d):
@@ -67,17 +68,17 @@ def summary():
 
 
 def _summary():
-    ib, io_ = sheets.find_sheet(BORC), sheets.find_sheet(ODEME)
+    ib, io_, ii = sheets.find_sheet(BORC), sheets.find_sheet(ODEME), sheets.find_sheet(IPTAL)
     pidx = people_index()
-    res = {"ib": ib, "io": io_, "pidx": pidx, "by": {}, "borc": D0, "odeme": D0,
-           "kalan": D0, "bad": 0, "tb_borc": None, "tb_odeme": None}
+    res = {"ib": ib, "io": io_, "ii": ii, "pidx": pidx, "by": {}, "borc": D0, "odeme": D0,
+           "iptal": D0, "kalan": D0, "bad": 0, "tb_borc": None, "tb_odeme": None, "tb_iptal": None}
     by = res["by"]
 
     def ent(k, s):
-        return by.setdefault(k, {"key": k, "sicil": s, "ad": "", "borc": D0, "odeme": D0,
-                                 "kalan": D0, "borclar": [], "odemeler": []})
+        return by.setdefault(k, {"key": k, "sicil": s, "ad": "", "borc": D0, "odeme": D0, "iptal": D0,
+                                 "kalan": D0, "borclar": [], "odemeler": [], "iptaller": []})
 
-    for kind, idx, lst in (("borc", ib, "borclar"), ("odeme", io_, "odemeler")):
+    for kind, idx, lst in (("borc", ib, "borclar"), ("odeme", io_, "odemeler"), ("iptal", ii, "iptaller")):
         if idx is None:
             continue
         tb = sheets.get_table(idx)
@@ -98,15 +99,29 @@ def _summary():
             if not e["ad"] and "ad" in c and vals[c["ad"]].strip():
                 e["ad"] = vals[c["ad"]].strip()
     for k, e in by.items():
-        e["kalan"] = e["borc"] - e["odeme"]
+        e["kalan"] = e["borc"] - e["iptal"] - e["odeme"]
         if not e["ad"]:
             e["ad"] = " / ".join(pidx.get(k, {}).get("names", [])[:3])
-    res["kalan"] = res["borc"] - res["odeme"]
+    res["kalan"] = res["borc"] - res["iptal"] - res["odeme"]
     return res
 
 
-def prepare(tb, values):
-    """Kayıttan önce: sicil zorunlu, tek sicil, tutar geçerli; ad boşsa sicilden doldur."""
+def dosya_kisiler(tb, sn):
+    """Bir kaçak inşaat dosyasının kişileri; her biri için net borç (borç - iptal) ve borç/ödeme/iptal özeti."""
+    g = sheets.people_groups()
+    by = summary()["by"]
+    out = []
+    for _r, a, sc, tc, vg in g.get((fold(tb["title"].strip()), str(sn).strip()), []):
+        e = by.get(skey(sc)) if sc else None
+        net = max(e["borc"] - e["iptal"], D0) if e else D0
+        out.append({"ad": a, "sicil": sc, "tc": tc, "vergi": vg, "e": e, "net": net,
+                    "ok": bool(sc and e and net > 0)})
+    return out
+
+
+def prepare(tb, values, row=None):
+    """Kayıttan önce: sicil zorunlu, tek sicil, tutar geçerli; ad boşsa sicilden doldur.
+    İPTALLER'de iptal tutarı sicilin güncel net borcunu aşamaz."""
     c = _cols(tb["header"])
     values = list(values)
     if "sicil" not in c or "tutar" not in c:
@@ -119,6 +134,14 @@ def prepare(tb, values):
     d = sheets.to_dec(values[c["tutar"]])
     if d is None or d <= 0:
         return values, "Tutar geçerli bir sayı olmalı (örn. 8000 veya 8.000,50)."
+    if fold(tb["title"].strip()) == IPTAL:
+        e = summary()["by"].get(skey(s))
+        if not e or e["borc"] <= 0:
+            return values, "Bu sicilin BORÇLAR'da borcu yok; iptal edilecek borç bulunamadı."
+        mevcut = sum((sheets.to_dec(v[c["tutar"]]) or D0 for rn, v in e["iptaller"] if rn == row), D0)
+        limit = e["borc"] - (e["iptal"] - mevcut)
+        if d > limit:
+            return values, f"İptal tutarı sicilin iptal edilebilir borcunu aşıyor (en fazla {tl(limit)} ₺)."
     if "ad" in c and not values[c["ad"]].strip():
         names = people_index().get(skey(s), {}).get("names", [])
         if names:
@@ -235,14 +258,15 @@ def ceza_rows(sn):
 
 
 TAHSIL = "TAHSİL"
+IPTAL_DURUM = "İPTAL"
 
 
-def compute_durumlar():
-    """ÖDEME DURUMU'nun değişmesi gereken hücreler: [(sayfa_no, satır, sütun, yeni_değer)].
-    Kural (yalnızca borcu sistemde (BORÇLAR) olan kaçak inşaat dosyalarında):
-      kalan <= 0  -> boş ya da TAHSİL ise TAHSİL yaz;
-      kalan  > 0  -> TAHSİL yazılıysa boşalt.
-    Elle yazılmış başka durumlara (TERKİN vb.) dokunulmaz."""
+def compute_updates():
+    """Kaçak inşaat satırlarında değişmesi gereken hücreler: [(sayfa_no, satır, sütun, yeni_değer)].
+    Yalnızca borcu sistemde (BORÇLAR) olan dosyalar:
+      CEZA TUTARI   = dosya toplamı = kişilerin (borç - iptal) toplamı (ödemeyle düşmez);
+      ÖDEME DURUMU  = tamamen iptal -> İPTAL; kalan <= 0 -> TAHSİL; aksi halde boş
+                      (yalnızca boş / TAHSİL / İPTAL ise; elle yazılmış başka durumlara dokunulmaz)."""
     by = summary()["by"]
     g = sheets.people_groups()
     out = []
@@ -251,26 +275,32 @@ def compute_durumlar():
         if not sheets.is_linked(tb["title"]):
             continue
         c = _cols(tb["header"])
-        if "odeme_durum" not in c:
+        cz, od = c.get("ceza"), c.get("odeme_durum")
+        if cz is None and od is None:
             continue
         sf = fold(tb["title"].strip())
         for rn, vals, _f in tb["rows"]:
             ps = g.get((sf, vals[0].strip()), [])
             ents = [by[k] for k in {skey(p[2]) for p in ps if p[2]} if k in by]
-            if sum((e["borc"] for e in ents), D0) <= 0:
+            borc = sum((e["borc"] for e in ents), D0)
+            iptal = sum((e["iptal"] for e in ents), D0)
+            if borc <= 0 and iptal <= 0:
                 continue
-            # bir kişinin fazla ödemesi başkasının kalan borcunu kapatmaz: yalnızca pozitif kalanlar toplanır
-            kalan = sum((max(e["kalan"], D0) for e in ents), D0)
-            cur = vals[c["odeme_durum"]].strip()
-            cf = fold(cur)
-            if kalan <= 0:
-                if cf == "":
+            net = max(borc - iptal, D0)
+            if cz is not None:
+                cur = sheets.to_dec(vals[cz])
+                if cur is None or cur != net:
+                    out.append((i, rn, cz, float(net) if net % 1 else int(net)))
+            if od is not None:
+                # bir kişinin fazla ödemesi başkasının kalan borcunu kapatmaz: yalnızca pozitif kalanlar toplanır
+                kalan = sum((max(e["kalan"], D0) for e in ents), D0)
+                cf = fold(vals[od].strip())
+                if iptal > 0 and net <= 0:
+                    want = IPTAL_DURUM
+                elif kalan <= 0:
                     want = TAHSIL
                 else:
-                    continue
-            elif cf == "tahsil":
-                want = ""
-            else:
-                continue
-            out.append((i, rn, c["odeme_durum"], want))
+                    want = ""
+                if cf in ("", "tahsil", "iptal") and fold(want) != cf:
+                    out.append((i, rn, od, want))
     return out

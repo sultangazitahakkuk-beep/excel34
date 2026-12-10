@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v15"
+APP_VERSION = "v16"
 
 
 def load_users():
@@ -283,9 +283,9 @@ def _durum_col(tb, linked):
 
 
 def sync_durum():
-    """Kalan borcu sıfırlanan dosyalarda ÖDEME DURUMU'nu TAHSİL yap (borç tekrar çıkarsa boşalt)."""
+    """Kaçak inşaat dosyalarında CEZA TUTARI (= dosya toplamı) ve ÖDEME DURUMU (TAHSİL / İPTAL) hücrelerini eşitler."""
     try:
-        changes = finance.compute_durumlar()
+        changes = finance.compute_updates()
         per = {}
         for i, rn, j, val in changes:
             per.setdefault(i, []).append((rn, j, val))
@@ -318,7 +318,8 @@ def _debt_txt(tb, by):
         for _r, a, sc, _tc, _vg in g.get((sf, sn), []):
             e = by.get(finance.skey(sc)) if sc else None
             if e:
-                lines.append(f"{a or sc}: borç {finance.tl(e['borc'])} · ödeme {finance.tl(e['odeme'])} · kalan {finance.tl(e['kalan'])}")
+                ip = f" · iptal {finance.tl(e['iptal'])}" if e["iptal"] > 0 else ""
+                lines.append(f"{a or sc}: borç {finance.tl(e['borc'])}{ip} · ödeme {finance.tl(e['odeme'])} · kalan {finance.tl(e['kalan'])}")
             elif sc:
                 lines.append(f"{a or sc}: borç kaydı yok")
         if lines:
@@ -368,8 +369,8 @@ def sicil():
     by, pidx = fin["by"], fin["pidx"]
     if key in by or key in pidx:
         e = dict(by.get(key) or {"key": key, "sicil": pidx[key]["sicil"], "ad": " / ".join(pidx[key]["names"][:3]),
-                                 "borc": finance.D0, "odeme": finance.D0, "kalan": finance.D0,
-                                 "borclar": [], "odemeler": []})
+                                 "borc": finance.D0, "odeme": finance.D0, "iptal": finance.D0,
+                                 "kalan": finance.D0, "borclar": [], "odemeler": [], "iptaller": []})
         e["tc"] = ", ".join(pidx.get(key, {}).get("tc", []))
         e["vergi"] = ", ".join(pidx.get(key, {}).get("vergi", []))
         return render_template("sicil.html", mode="card", e=e, fin=fin, q=q,
@@ -576,18 +577,117 @@ def view(i, row):
                     dosyalar.append({"i": rec["tb"]["i"], "row": rn,
                                      "label": f"{rec['tb']['title']} {rec['tb']['header'][0]} {vals[0]}"})
     tot = None
-    seen, sb, so, sk = set(), Decimal(0), Decimal(0), Decimal(0)
+    seen, sb, si, so, sk = set(), Decimal(0), Decimal(0), Decimal(0), Decimal(0)
     for p in persons:
         e = p["e"]
         if e and e["key"] not in seen:
             seen.add(e["key"])
             sb += e["borc"]
+            si += e["iptal"]
             so += e["odeme"]
             sk += max(e["kalan"], Decimal(0))
     if seen:
-        tot = {"borc": sb, "odeme": so, "kalan": sk}
+        tot = {"brut": sb, "iptal": si, "borc": sb - si, "odeme": so, "kalan": sk}
     return render_template("view.html", tb=tb, row=row, fields=fields, linked=linked,
                            persons=persons, sicils=sicils, dosyalar=dosyalar, fin=fin, back=back, tot=tot)
+
+
+@app.route("/sheet/<int:i>/iptal/<int:row>", methods=["GET", "POST"])
+@login_required
+def iptal(i, row):
+    """Kaçak inşaat dosyası için tam / kısmi iptal: İPTALLER sayfasına sicil bazında satır yazar."""
+    tb = sheets.get_table(i)
+    if not tb or not sheets.is_linked(tb["title"]):
+        abort(404)
+    cur = next((r for r in tb["rows"] if r[0] == row), None)
+    if not cur:
+        abort(404)
+    back = safe_back(request.values.get("back"))
+    fin = finance.summary()
+    ii, tbi = fin["ii"], fin["tb_iptal"]
+    view_url = url_for("view", i=i, row=row, back=back or None)
+    if ii is None or tbi is None:
+        flash("İPTALLER sayfası bulunamadı. Siteyi yenileyip (⟳) tekrar dene.", "err")
+        return redirect(view_url)
+    sn = cur[1][0].strip()
+    kisiler = finance.dosya_kisiler(tb, sn)
+    fields = [(h, v) for h, v in zip(tb["header"], cur[1]) if v.strip()]
+    if request.method == "POST":
+        tur = "tam" if request.form.get("tur") == "tam" else "kismi"
+        tarih = request.form.get("tarih", "").strip() or _today()
+        not_ = request.form.get("aciklama", "").strip()
+        items, err = [], None
+        for idx, k in enumerate(kisiler):
+            if not k["ok"]:
+                continue
+            if tur == "tam":
+                amt = k["net"]
+            else:
+                raw = request.form.get(f"t{idx}", "").strip()
+                if not raw:
+                    continue
+                amt = sheets.to_dec(raw)
+                if amt is None or amt <= 0:
+                    err = f"{k['ad'] or k['sicil']}: iptal tutarı geçersiz."
+                    break
+                if amt > k["net"]:
+                    err = f"{k['ad'] or k['sicil']}: iptal tutarı güncel borcu ({finance.tl(k['net'])} ₺) aşamaz."
+                    break
+            items.append((k, amt))
+        if not err and not items:
+            err = ("Bu dosyada iptal edilecek borç kalmadı." if tur == "tam"
+                   else "İptal tutarı yaz (en az bir kişi için).")
+        if err:
+            flash(err, "err")
+        else:
+            c = finance._cols(tbi["header"])
+            tur_j = sheets.col_find(tbi["header"], "iptal", "turu")
+            ack_j = sheets.col_find(tbi["header"], "aciklama")
+            if "sicil" not in c or "tutar" not in c:
+                flash("İPTALLER sayfasında SİCİL ve TUTAR sütunları bulunamadı.", "err")
+                return redirect(view_url)
+            rows = []
+            for k, amt in items:
+                r = [""] * len(tbi["header"])
+                r[c["sicil"]] = k["sicil"]
+                if "ad" in c:
+                    r[c["ad"]] = k["ad"]
+                if "tarih" in c:
+                    r[c["tarih"]] = tarih
+                if tur_j is not None:
+                    r[tur_j] = "TAM İPTAL" if tur == "tam" else "KISMİ İPTAL"
+                if ack_j is not None:
+                    r[ack_j] = f"Dosya {sn}" + (f" · {not_}" if not_ else "")
+                r[c["tutar"]] = f"{amt:.2f}".replace(".", ",")
+                rows.append(r)
+            sheets.append_rows(ii, rows)
+            n = sync_durum()
+            toplam = sum((a for _k, a in items), Decimal(0))
+            sheets.log(session["user"], "İPTAL", tb["title"], row,
+                       f"{'Tam' if tur == 'tam' else 'Kısmi'} iptal · Dosya {sn} · {finance.tl(toplam)} ₺ · "
+                       + "; ".join(f"{k['sicil']} {finance.tl(a)}" for k, a in items))
+            flash(f"{'Tam' if tur == 'tam' else 'Kısmi'} iptal kaydedildi: {finance.tl(toplam)} ₺ "
+                  f"({len(items)} kişi). CEZA TUTARI ve ÖDEME DURUMU güncellendi.", "ok")
+            return redirect(view_url)
+    return render_template("iptal.html", tb=tb, row=row, fields=fields, sn=sn, kisiler=kisiler,
+                           back=back, today=_today(), form=request.form)
+
+
+@app.route("/sheet/<int:i>/iptal-sil/<int:row>", methods=["POST"])
+@login_required
+def iptal_sil(i, row):
+    """Hatalı iptal satırını geri al (yalnızca İPTALLER sayfasında)."""
+    tb = sheets.get_table(i)
+    if not tb or sheets.fold(tb["title"].strip()) != finance.IPTAL:
+        abort(404)
+    cur = next((r for r in tb["rows"] if r[0] == row), None)
+    if not cur:
+        abort(404)
+    sheets.clear_row(i, row)
+    sync_durum()
+    sheets.log(session["user"], "İPTAL GERİ ALINDI", tb["title"], row, " | ".join(v for v in cur[1] if v))
+    flash("İptal geri alındı; CEZA TUTARI ve ÖDEME DURUMU yeniden hesaplandı.", "ok")
+    return redirect(safe_back(request.form.get("back")) or url_for("sheet_view", i=i))
 
 
 @app.route("/sheet/<int:i>/edit/<int:row>", methods=["GET", "POST"])
@@ -615,7 +715,7 @@ def edit(i, row):
         new_sn = values[0].strip()
         err = None
         if fin:
-            values, err = finance.prepare(tb, values)
+            values, err = finance.prepare(tb, values, row)
         elif linked:
             others = {r[1][0].strip() for r in tb["rows"] if r[0] != row}
             if not _ad_ok(tb, values):
@@ -721,18 +821,19 @@ def _fill_sheet(ws, tb, rows, ex=None, debt=None):
 
 
 def _fill_kalan(ws, fin):
-    ws.append(["SİCİL", "ADI SOYADI", "TOPLAM BORÇ", "TOPLAM ÖDEME", "KALAN"])
+    ws.append(["SİCİL", "ADI SOYADI", "TOPLAM BORÇ", "İPTAL", "TOPLAM ÖDEME", "KALAN"])
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
         c.fill = PatternFill("solid", fgColor="1B5FA8")
     for e in sorted(fin["by"].values(), key=lambda e: -e["kalan"]):
-        ws.append([e["sicil"] or "(sicilsiz)", e["ad"], float(e["borc"]), float(e["odeme"]), float(e["kalan"])])
-    ws.append(["", "TOPLAM", float(fin["borc"]), float(fin["odeme"]), float(fin["kalan"])])
+        ws.append([e["sicil"] or "(sicilsiz)", e["ad"], float(e["borc"]), float(e["iptal"]),
+                   float(e["odeme"]), float(e["kalan"])])
+    ws.append(["", "TOPLAM", float(fin["borc"]), float(fin["iptal"]), float(fin["odeme"]), float(fin["kalan"])])
     for c in ws[ws.max_row]:
         c.font = Font(bold=True)
-    for col, w in zip("ABCDE", (14, 36, 16, 16, 16)):
+    for col, w in zip("ABCDEF", (14, 36, 16, 14, 16, 16)):
         ws.column_dimensions[col].width = w
-    for row in ws.iter_rows(min_row=2, min_col=3, max_col=5):
+    for row in ws.iter_rows(min_row=2, min_col=3, max_col=6):
         for c in row:
             c.number_format = "#,##0.00"
     ws.freeze_panes = "A2"

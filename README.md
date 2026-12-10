@@ -124,8 +124,16 @@ Sayfanın en altında "sürüm vXX" yazar; Render yeni kodu aldı mı diye burad
 ## Gizli sayfalar
 - `sheets.py` içindeki `HIDDEN_SHEETS` listesindeki sayfalar (şu an: SİCİLLER) Drive'da dursa bile uygulamada menüde, aramada, sicil sorguda ve Excel raporunda görünmez. Başında `_` olan sayfalar (_LOG, _AYARLAR) de gizlidir.
 
-## ÖDEME DURUMU otomatik (TAHSİL)
-- **CEZA TUTARI** kişilerin ceza borçlarının toplamıdır ve ödeme girildikçe **düşmez** (toplam borcu gösterir). Ödenen ve kalan, İncele sayfasındaki "Dosya toplamı" kartında ve listedeki BORÇ / KALAN sütununda görünür.
-- Borcu sistemde (BORÇLAR) olan kaçak inşaat dosyalarında **ÖDEME DURUMU** otomatik yönetilir: dosyadaki kişilerin kalan borcu sıfırlanınca **TAHSİL** yazılır; yeniden kalan borç çıkarsa (ödeme silinir/düşürülür ya da yeni borç girilir) TAHSİL boşaltılır. Bir kişinin fazla ödemesi başka kişinin kalan borcunu kapatmaz.
-- Elle yazılmış diğer durumlara (TERKİN vb.) ve borcu sistemde olmayan eski dosyalara dokunulmaz.
-- Ödeme/borç/dosya kaydedilince kendiliğinden çalışır. Drive'da elle değişiklik yaptıysan Rapor sekmesindeki **Ödeme durumlarını yeniden hesapla** düğmesine bas; haftalık e-posta raporundan önce de otomatik çalışır.
+## CEZA TUTARI, ÖDEME DURUMU ve İptal
+- **CEZA TUTARI** = dosya toplamı: dosyadaki kişilerin (borç − iptal) toplamı. Ödeme girildikçe **düşmez**, iptalde düşer. Ödenen ve kalan İncele sayfasındaki "Dosya toplamı" kartında, listedeki BORÇ / KALAN sütununda görünür.
+- **ÖDEME DURUMU** (yalnızca borcu sistemde olan dosyalarda): kalan borç sıfırlanınca **TAHSİL**, tam iptalde **İPTAL**, yeniden kalan çıkarsa boşalır. Elle yazılmış başka durumlara (TERKİN vb.) dokunulmaz. Bir kişinin fazla ödemesi başkasının kalanını kapatmaz.
+- Borç, ödeme, iptal ya da dosya kaydedilince kendiliğinden çalışır. Drive'da elle değişiklik yaptıysan ya da eski kayıtların güncellenmesini istiyorsan Rapor sekmesindeki **Ceza tutarı ve ödeme durumlarını yeniden hesapla** düğmesine bas; haftalık rapordan önce de otomatik çalışır.
+
+### İptal
+- **İPTALLER** sayfası kendiliğinden açılır: SİCİL, ADI SOYADI, TARİH, İPTAL TÜRÜ, K.NO./AÇIKLAMA, TUTAR. Hesap: **kalan = borç − iptal − ödeme** (sicil bazında).
+- Kaçak inşaat dosyasının **İncele** sayfasındaki **İptal / Kısmi iptal** düğmesi iptal sayfasını açar:
+  - **Kısmi iptal**: kişi başına iptal tutarı yazılır (güncel borcu aşamaz); borç o kadar düşer.
+  - **Tam iptal**: dosyadaki herkesin güncel borcu sıfırlanır; CEZA TUTARI 0, ÖDEME DURUMU İPTAL olur.
+  - Tarih ve karar/evrak no yazılabilir. Satırlar "Dosya <S.N.> · açıklama" ile İPTALLER'e yazılır.
+- Hatalı iptal, İncele ya da sicil kartındaki iptal tablosundan **Geri al** ile geri alınır (satır boşaltılır, hesaplar yenilenir).
+- Ana sayfa, sicil kartı, arama ve Excel raporlarında iptal ayrı gösterilir.
