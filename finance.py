@@ -142,6 +142,10 @@ def prepare(tb, values, row=None):
         limit = e["borc"] - (e["iptal"] - mevcut)
         if d > limit:
             return values, f"İptal tutarı sicilin iptal edilebilir borcunu aşıyor (en fazla {tl(limit)} ₺)."
+        tur_j = sheets.col_find(tb["header"], "iptal", "turu")
+        if tur_j is not None and fold(values[tur_j]).strip().startswith("tam") and d != limit:
+            return values, (f"Tam iptalde tutar sicilin güncel borcuna ({tl(limit)} ₺) eşit olmalı. "
+                            "Kısmi iptal seç ya da dosyanın İptal sayfasını kullan.")
     if "ad" in c and not values[c["ad"]].strip():
         names = people_index().get(skey(s), {}).get("names", [])
         if names:

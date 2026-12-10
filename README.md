@@ -137,3 +137,9 @@ Sayfanın en altında "sürüm vXX" yazar; Render yeni kodu aldı mı diye burad
   - Tarih ve karar/evrak no yazılabilir. Satırlar "Dosya <S.N.> · açıklama" ile İPTALLER'e yazılır.
 - Hatalı iptal, İncele ya da sicil kartındaki iptal tablosundan **Geri al** ile geri alınır (satır boşaltılır, hesaplar yenilenir).
 - Ana sayfa, sicil kartı, arama ve Excel raporlarında iptal ayrı gösterilir.
+
+## Menü düzeni
+- Üstte: **Ana sayfa**, **Rapor**, **Takip** ve sağda ⟳ / kullanıcı; hemen altında tam genişlikte **genel arama** kutusu.
+- Altında iki satır sayfa menüsü: önce **BORÇLAR, ÖDEMELER, KİŞİLER, İPTALLER**; sonra büyük renkli **K.İNŞAAT.** ve diğer sayfalar (GOP ÖDEME, OTOPARK, ...). Açık olan sayfa çerçeveyle vurgulanır. Menü ekrana sığmayınca alt satıra sarar.
+- Menünün altında **← Geri** düğmesi (ana sayfa hariç her sayfada).
+- Düzelt formunda **İPTAL TÜRÜ** sabit seçim kutusudur (TAM İPTAL / KISMİ İPTAL). Tam iptal seçilirse tutar sicilin güncel borcuna eşit olmalıdır. Diğer öneri kutuları (durum, mahalle, borç türü) tıklayınca tüm seçenekleri gösterir.

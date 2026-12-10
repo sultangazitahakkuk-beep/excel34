@@ -129,6 +129,8 @@ def _build_table(i, ws, values):
                 vals |= set(DEFAULT_BORC_TURU)
             if "iptal turu" in fh:
                 vals |= set(DEFAULT_IPTAL_TURU)
+            if "odeme" in fh and "durum" in fh:
+                vals |= set(DEFAULT_DURUM)
             vals = sorted(vals)
             if 0 < len(vals) <= 60:
                 suggest[j] = vals
@@ -432,6 +434,7 @@ FINANCE_SHEETS = {
 }
 FIN_KEYS = {fold(t) for t in FINANCE_SHEETS}
 DEFAULT_IPTAL_TURU = ["TAM İPTAL", "KISMİ İPTAL"]
+DEFAULT_DURUM = ["TAHSİL", "İPTAL"]
 DEFAULT_BORC_TURU = ["Kaçak inşaat cezası", "İdari para cezası", "Emlak vergisi",
                      "Ecrimisil / kira bedeli", "Otopark", "GOP ödemesi"]
 _ensured = {"done": False}

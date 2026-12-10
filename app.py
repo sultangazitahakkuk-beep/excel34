@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v16"
+APP_VERSION = "v17"
 
 
 def load_users():
@@ -86,10 +86,16 @@ def login_required(f):
 def nav():
     if session.get("user"):
         try:
-            return {"nav_sheets": list(enumerate(sheets.titles()))}
+            titles = sheets.titles()
+            by_key = {sheets.fold(t.strip()): (i, t) for i, t in enumerate(titles)}
+            fin = [by_key[k] for k in ("borclar", "odemeler", "kisiler", "iptaller") if k in by_key]
+            main = [(i, t) for i, t in enumerate(titles) if sheets.is_linked(t)]
+            used = {i for i, _t in fin} | {i for i, _t in main}
+            other = [(i, t) for i, t in enumerate(titles) if i not in used]
+            return {"nav_fin": fin, "nav_main": main, "nav_other": other}
         except Exception:
             pass
-    return {"nav_sheets": []}
+    return {"nav_fin": [], "nav_main": [], "nav_other": []}
 
 
 @app.errorhandler(Exception)
@@ -541,7 +547,7 @@ def add(i):
             values = finance.prefill(tb, values, request.args, _today())
     return render_template("form.html", tb=tb, values=values, mode="add", row=None,
                            orig="", linked=linked, people=people_ui, ad_col=_ad_col(tb, linked),
-                           ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), back=back)
+                           ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), fin_sheet=fin, back=back)
 
 
 @app.route("/sheet/<int:i>/view/<int:row>")
@@ -732,7 +738,7 @@ def edit(i, row):
             flash(err, "err")
             return render_template("form.html", tb=tb, values=values, mode="edit", row=row,
                                    orig=request.form.get("orig", ""), linked=linked, people=rows5,
-                                   ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), back=back)
+                                   ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), fin_sheet=fin, back=back)
         try:
             changes = sheets.update_row(i, row, values, request.form.get("orig", ""))
         except sheets.Conflict:
@@ -761,7 +767,7 @@ def edit(i, row):
                            orig=sheets.row_hash(cur[1]), linked=linked,
                            people=((with_debts(old_people, old_sn) if old_people
                                     else [p + ("",) for p in seed_people(tb, cur[1])]) if linked else []),
-                           ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), back=back)
+                           ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), fin_sheet=fin, back=back)
 
 
 # ===================== RAPOR (Excel indirme + e-posta) =====================
