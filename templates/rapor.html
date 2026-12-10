@@ -6,9 +6,9 @@
   <a class="btn" href="{{ url_for('rapor_hepsi') }}">⬇ Hepsini tek Excel indir</a>
 </div>
 <div class="card" style="margin-bottom:14px">
-  <h3>Ödeme durumu</h3>
-  <div class="n">Kalan borcu sıfırlanan kaçak inşaat dosyalarının ÖDEME DURUMU otomatik “TAHSİL” olur (ödeme girilince kendiliğinden). Drive'da elle değişiklik yaptıysan buradan yeniden hesaplatabilirsin.</div>
-  <form method="post" action="{{ url_for('odeme_durumu_guncelle') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="sec">Ödeme durumlarını yeniden hesapla</button></form>
+  <h3>Ceza tutarı ve ödeme durumu</h3>
+  <div class="n">Kaçak inşaat dosyalarında CEZA TUTARI dosya toplamına eşitlenir (ödemeyle düşmez, iptalde düşer); kalan borç sıfırlanınca ÖDEME DURUMU “TAHSİL”, tam iptalde “İPTAL” olur. Borç, ödeme veya iptal girilince kendiliğinden çalışır. Drive'da elle değişiklik yaptıysan ya da eski kayıtların güncellenmesini istiyorsan buradan hesaplat.</div>
+  <form method="post" action="{{ url_for('odeme_durumu_guncelle') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="sec">Ceza tutarı ve ödeme durumlarını yeniden hesapla</button></form>
 </div>
 <div class="card" style="margin-bottom:14px">
   <h3>E-posta ile rapor</h3>

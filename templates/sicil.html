@@ -8,6 +8,7 @@
 {% if e.tc or e.vergi %}<p class="mut" style="margin:0 0 12px">{% if e.tc %}TC kimlik no: {{ e.tc }}{% endif %}{% if e.tc and e.vergi %} · {% endif %}{% if e.vergi %}Vergi no: {{ e.vergi }}{% endif %}</p>{% endif %}
 <div class="grid" style="margin-bottom:14px">
   <div class="card"><div class="n">Toplam borç</div><h3>{{ e.borc|tl }} ₺</h3></div>
+  {% if e.iptal > 0 %}<div class="card"><div class="n">İptal edilen</div><h3>{{ e.iptal|tl }} ₺</h3></div>{% endif %}
   <div class="card"><div class="n">Toplam ödeme</div><h3>{{ e.odeme|tl }} ₺</h3></div>
   <div class="card"><div class="n">Kalan</div><h3 style="color:{{ 'var(--err)' if e.kalan > 0 else 'var(--ok)' }}">{{ e.kalan|tl }} ₺</h3></div>
 </div>
@@ -24,6 +25,14 @@
   {% for rn, vals in e.borclar %}<tr><td class="act"><a href="{{ url_for('view', i=fin.ib, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.ib, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>
   {% else %}<tr><td class="mut">Borç kaydı yok.</td></tr>{% endfor %}{% endif %}
 </table></div>
+{% if e.iptaller and fin.tb_iptal %}
+<h3>İptaller</h3>
+<div class="tw" style="margin-bottom:18px"><table>
+  <tr><th></th>{% for h in fin.tb_iptal.header %}<th>{{ h }}</th>{% endfor %}</tr>
+  {% for rn, vals in e.iptaller %}<tr><td class="act"><a href="{{ url_for('edit', i=fin.ii, row=rn, back=here) }}">Düzelt</a> ·
+    <form method="post" action="{{ url_for('iptal_sil', i=fin.ii, row=rn) }}" style="display:inline" onsubmit="return confirm('Bu iptal geri alınsın mı?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ here }}"><button class="lk">Geri al</button></form></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+</table></div>
+{% endif %}
 <h3>Ödemeler</h3>
 <div class="tw" style="margin-bottom:18px"><table>
   {% if fin.tb_odeme %}<tr><th></th>{% for h in fin.tb_odeme.header %}<th>{{ h }}</th>{% endfor %}</tr>

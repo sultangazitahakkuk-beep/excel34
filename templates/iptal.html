@@ -1,0 +1,45 @@
+{% extends "base.html" %}{% block body %}
+<div class="bar"><h2>{{ tb.title }} — İptal <span class="mut" style="font-size:14px">{{ tb.header[0] }} {{ sn }}</span></h2></div>
+<div class="dl">
+  {% for h, v in fields %}<div><div class="k">{{ h }}</div><div class="v">{{ v }}</div></div>{% endfor %}
+</div>
+<form method="post" class="person" onsubmit="return confirm('İptal kaydedilsin mi?')">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="back" value="{{ back or '' }}">
+  <p style="margin:0 0 6px"><b>İptal türü</b></p>
+  <label class="rad"><input type="radio" name="tur" value="kismi" {% if form.get('tur', 'kismi') != 'tam' %}checked{% endif %}> <b>Kısmi iptal</b> — iptal edilecek tutarı kişi başına yaz; borç o kadar düşer.</label>
+  <label class="rad"><input type="radio" name="tur" value="tam" {% if form.get('tur') == 'tam' %}checked{% endif %}> <b>Tam iptal</b> — dosyadaki herkesin güncel borcu sıfırlanır (CEZA TUTARI 0, ÖDEME DURUMU İPTAL).</label>
+  <div class="grid" style="margin:12px 0">
+    <div><label class="mut" style="font-size:12px">Tarih</label><input type="text" name="tarih" value="{{ form.get('tarih', today) }}"></div>
+    <div><label class="mut" style="font-size:12px">Karar / evrak no, açıklama</label><input type="text" name="aciklama" value="{{ form.get('aciklama', '') }}" placeholder="örn. Encümen kararı 2026/45"></div>
+  </div>
+  <div class="tw"><table id="kisiler">
+    <tr><th>ADI SOYADI</th><th>SİCİL</th><th>GÜNCEL BORÇ</th><th>İPTAL TUTARI ₺</th></tr>
+    {% for k in kisiler %}
+    <tr>
+      <td>{{ k.ad }}</td><td>{{ k.sicil }}</td>
+      <td>{{ k.net|tl }}</td>
+      <td>{% if k.ok %}<input type="text" name="t{{ loop.index0 }}" data-net="{{ k.net|tl }}" value="{{ form.get('t' ~ loop.index0, '') }}" inputmode="decimal" placeholder="0,00" style="max-width:160px">
+          {% elif not k.sicil %}<span class="mut">Sicil yok</span>{% else %}<span class="mut">İptal edilecek borç yok</span>{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="4" class="mut">Bu dosyada kişi kaydı yok.</td></tr>{% endfor %}
+  </table></div>
+  <div class="bar" style="margin-top:12px"><button>İptali kaydet</button><a class="btn sec" href="{{ url_for('view', i=tb.i, row=row, back=back or None) }}">Vazgeç</a></div>
+  <p class="mut" style="font-size:12px;margin:0">İptaller “İPTALLER” sayfasına sicil üzerinden yazılır; kalan = borç − iptal − ödeme. Hatalı iptal, dosyanın İncele sayfasından “Geri al” ile geri alınır.</p>
+</form>
+<script>
+(function(){
+  var radios=document.querySelectorAll('input[name=tur]');
+  var inputs=document.querySelectorAll('#kisiler input[data-net]');
+  function apply(){
+    var tam=document.querySelector('input[name=tur]:checked').value==='tam';
+    Array.prototype.forEach.call(inputs,function(i){
+      if(tam){i.dataset.prev=i.value;i.value=i.dataset.net;i.readOnly=true;}
+      else{if(i.readOnly){i.value=i.dataset.prev||'';}i.readOnly=false;}
+    });
+  }
+  Array.prototype.forEach.call(radios,function(r){r.addEventListener('change',apply);});
+  apply();
+})();
+</script>
+{% endblock %}

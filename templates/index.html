@@ -3,6 +3,7 @@
 <div class="bar"><h2>Borç ve ödeme özeti</h2><a class="btn sec" href="{{ url_for('rapor_kalan') }}">⬇ Kalan borç Excel</a></div>
 <div class="grid" style="margin-bottom:14px">
   <div class="card"><div class="n">Toplam borç</div><h3>{{ fin.borc|tl }} ₺</h3></div>
+  {% if fin.iptal > 0 %}<div class="card"><div class="n">İptal edilen</div><h3>{{ fin.iptal|tl }} ₺</h3></div>{% endif %}
   <div class="card"><div class="n">Toplam ödeme</div><h3>{{ fin.odeme|tl }} ₺</h3></div>
   <div class="card"><div class="n">Kalan</div><h3 style="color:var(--err)">{{ fin.kalan|tl }} ₺</h3></div>
 </div>
@@ -16,9 +17,9 @@
 {% if top %}
 <h3>Kalan borcu en yüksek 10 sicil</h3>
 <div class="tw" style="margin-bottom:18px"><table>
-  <tr><th>SİCİL</th><th>ADI SOYADI</th><th>BORÇ</th><th>ÖDEME</th><th>KALAN</th></tr>
+  <tr><th>SİCİL</th><th>ADI SOYADI</th><th>BORÇ</th>{% if fin.iptal > 0 %}<th>İPTAL</th>{% endif %}<th>ÖDEME</th><th>KALAN</th></tr>
   {% for e in top %}
-  <tr><td><a href="{{ url_for('sicil', s=e.sicil) }}">{{ e.sicil or '(sicilsiz)' }}</a></td><td>{{ e.ad }}</td><td>{{ e.borc|tl }}</td><td>{{ e.odeme|tl }}</td><td><b>{{ e.kalan|tl }}</b></td></tr>
+  <tr><td><a href="{{ url_for('sicil', s=e.sicil) }}">{{ e.sicil or '(sicilsiz)' }}</a></td><td>{{ e.ad }}</td><td>{{ e.borc|tl }}</td>{% if fin.iptal > 0 %}<td>{{ e.iptal|tl }}</td>{% endif %}<td>{{ e.odeme|tl }}</td><td><b>{{ e.kalan|tl }}</b></td></tr>
   {% endfor %}
 </table></div>
 {% endif %}
