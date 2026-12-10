@@ -56,3 +56,17 @@ input[readonly]{opacity:.85}
 button.lk{background:none;border:0;color:var(--pri);padding:0;cursor:pointer;text-decoration:underline;font:inherit}
 label.rad{display:block;margin:6px 0}
 label.rad input{margin-right:6px}
+header{position:static}
+header .toprow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+header .grow{flex:1}
+header form.s{display:flex;gap:6px;width:100%}
+header form.s input{flex:1}
+nav.menu{max-width:1200px;margin:0 auto;padding:10px 14px 0}
+.mrow{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+a.pill{display:inline-block;white-space:nowrap;padding:6px 12px;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--ink);background:var(--card);font-size:13px}
+a.pill:hover{border-color:var(--pri);color:var(--pri)}
+a.pill.primary{background:var(--pri);color:#fff;border-color:var(--pri);font-weight:600;font-size:15px;padding:8px 18px}
+a.pill.active{box-shadow:0 0 0 2px var(--pri)}
+.backbar{text-align:center}
+@media (max-width:520px){a.pill{padding:5px 10px;font-size:12px}a.pill.primary{font-size:14px;padding:7px 14px}}
+header{display:block}
