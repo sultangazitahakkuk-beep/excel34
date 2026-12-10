@@ -8,6 +8,14 @@
 </div>
 
 {% if linked %}
+{% if tot %}
+<h3>Dosya toplamı</h3>
+<div class="grid" style="margin-bottom:14px">
+  <div class="card"><div class="n">Toplam borç</div><h3>{{ tot.borc|tl }} ₺</h3></div>
+  <div class="card"><div class="n">Ödenen</div><h3>{{ tot.odeme|tl }} ₺</h3></div>
+  <div class="card"><div class="n">Kalan</div><h3 style="color:{{ 'var(--err)' if tot.kalan > 0 else 'var(--ok)' }}">{{ tot.kalan|tl }} ₺</h3></div>
+</div>
+{% endif %}
 <h3>Kişiler, borç ve ödemeler</h3>
 {% for p in persons %}
 <div class="person">

@@ -20,6 +20,7 @@
     {% else %}
       <input type="text" id="c{{ j }}" name="c{{ j }}" value="{{ values[j] }}" {% if j in tb.suggest %}list="dl{{ j }}"{% endif %}>
     {% endif %}
+    {% if linked and j == durum_col %}<div class="mut" style="font-size:12px;margin-top:2px">Borcu sistemde olan dosyalarda kalan borç sıfırlanınca otomatik “TAHSİL” yazılır.</div>{% endif %}
     {% if linked and j == ceza_col %}<div class="mut" style="font-size:12px;margin-top:2px">Kişilerin ceza borçlarının toplamından otomatik yazılır.</div>{% endif %}
     {% if j in tb.suggest %}<datalist id="dl{{ j }}">{% for s in tb.suggest[j] %}<option value="{{ s }}">{% endfor %}</datalist>{% endif %}
   </div>
