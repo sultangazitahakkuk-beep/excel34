@@ -53,3 +53,6 @@ td.act{white-space:nowrap}
 .pr{grid-template-columns:repeat(4,minmax(0,1fr)) auto}
 @media (max-width:520px){.pr{grid-template-columns:repeat(2,minmax(0,1fr))}}
 input[readonly]{opacity:.85}
+button.lk{background:none;border:0;color:var(--pri);padding:0;cursor:pointer;text-decoration:underline;font:inherit}
+label.rad{display:block;margin:6px 0}
+label.rad input{margin-right:6px}
