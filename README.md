@@ -120,3 +120,12 @@ Sayfanın en altında "sürüm vXX" yazar; Render yeni kodu aldı mı diye burad
 - İşlem günlüğü (_LOG) arka planda yazılır; kaydet düğmesi bunu beklemez.
 - Sayfanın altında sunucu süresi yazar (örn. "sürüm v13 · 0.04 sn"). Yavaşlık olursa bu sayıya bakılır.
 - `/saglik` adresi giriş istemez, verileri arka planda ısıtır. Render ücretsiz planda uyku sorunu için bu adrese her 10 dakikada bir istek attıran dış bir servis (örn. cron-job.org) kullanılabilir.
+
+## Gizli sayfalar
+- `sheets.py` içindeki `HIDDEN_SHEETS` listesindeki sayfalar (şu an: SİCİLLER) Drive'da dursa bile uygulamada menüde, aramada, sicil sorguda ve Excel raporunda görünmez. Başında `_` olan sayfalar (_LOG, _AYARLAR) de gizlidir.
+
+## ÖDEME DURUMU otomatik (TAHSİL)
+- **CEZA TUTARI** kişilerin ceza borçlarının toplamıdır ve ödeme girildikçe **düşmez** (toplam borcu gösterir). Ödenen ve kalan, İncele sayfasındaki "Dosya toplamı" kartında ve listedeki BORÇ / KALAN sütununda görünür.
+- Borcu sistemde (BORÇLAR) olan kaçak inşaat dosyalarında **ÖDEME DURUMU** otomatik yönetilir: dosyadaki kişilerin kalan borcu sıfırlanınca **TAHSİL** yazılır; yeniden kalan borç çıkarsa (ödeme silinir/düşürülür ya da yeni borç girilir) TAHSİL boşaltılır. Bir kişinin fazla ödemesi başka kişinin kalan borcunu kapatmaz.
+- Elle yazılmış diğer durumlara (TERKİN vb.) ve borcu sistemde olmayan eski dosyalara dokunulmaz.
+- Ödeme/borç/dosya kaydedilince kendiliğinden çalışır. Drive'da elle değişiklik yaptıysan Rapor sekmesindeki **Ödeme durumlarını yeniden hesapla** düğmesine bas; haftalık e-posta raporundan önce de otomatik çalışır.

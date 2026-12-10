@@ -232,3 +232,45 @@ def ceza_rows(sn):
                 k = skey(vals[c["sicil"]])
                 out[k] = out.get(k, D0) + d
     return out
+
+
+TAHSIL = "TAHSİL"
+
+
+def compute_durumlar():
+    """ÖDEME DURUMU'nun değişmesi gereken hücreler: [(sayfa_no, satır, sütun, yeni_değer)].
+    Kural (yalnızca borcu sistemde (BORÇLAR) olan kaçak inşaat dosyalarında):
+      kalan <= 0  -> boş ya da TAHSİL ise TAHSİL yaz;
+      kalan  > 0  -> TAHSİL yazılıysa boşalt.
+    Elle yazılmış başka durumlara (TERKİN vb.) dokunulmaz."""
+    by = summary()["by"]
+    g = sheets.people_groups()
+    out = []
+    for i, _t in enumerate(sheets.titles()):
+        tb = sheets.get_table(i)
+        if not sheets.is_linked(tb["title"]):
+            continue
+        c = _cols(tb["header"])
+        if "odeme_durum" not in c:
+            continue
+        sf = fold(tb["title"].strip())
+        for rn, vals, _f in tb["rows"]:
+            ps = g.get((sf, vals[0].strip()), [])
+            ents = [by[k] for k in {skey(p[2]) for p in ps if p[2]} if k in by]
+            if sum((e["borc"] for e in ents), D0) <= 0:
+                continue
+            # bir kişinin fazla ödemesi başkasının kalan borcunu kapatmaz: yalnızca pozitif kalanlar toplanır
+            kalan = sum((max(e["kalan"], D0) for e in ents), D0)
+            cur = vals[c["odeme_durum"]].strip()
+            cf = fold(cur)
+            if kalan <= 0:
+                if cf == "":
+                    want = TAHSIL
+                else:
+                    continue
+            elif cf == "tahsil":
+                want = ""
+            else:
+                continue
+            out.append((i, rn, c["odeme_durum"], want))
+    return out

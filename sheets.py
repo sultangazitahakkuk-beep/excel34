@@ -59,10 +59,15 @@ def book():
     return _book
 
 
+def _visible(wl):
+    """'_' ile başlayan ve gizli listedeki sayfalar uygulamada görünmez."""
+    return [w for w in wl if not w.title.startswith("_") and fold(w.title.strip()) not in HIDDEN_SHEETS]
+
+
 def worksheets():
     with _lock:
         if not _ws_cache["list"] or time.time() - _ws_cache["t"] > 1800:
-            _ws_cache["list"] = _ensure_finance([w for w in book().worksheets() if not w.title.startswith("_")])
+            _ws_cache["list"] = _ensure_finance(_visible(book().worksheets()))
             _ws_cache["t"] = time.time()
         return _ws_cache["list"]
 
@@ -329,6 +334,8 @@ def log(user, action, sheet, row, detail=""):
 PEOPLE_TITLE = "KİŞİLER"
 PEOPLE_HEADER = ["KAYNAK", "S.N.", "ADI SOYADI", "SİCİL", "TC KİMLİK NO", "VERGİ NO"]
 _people_hdr = {"ok": False}
+# Uygulamada hiç gösterilmeyen / okunmayan sayfalar (Drive'da durabilir). Ad: fold edilmiş hâli.
+HIDDEN_SHEETS = {"siciller"}
 # Ek kişi desteği olan sayfalar (sayfa adı, fold edilmiş hâliyle)
 PEOPLE_SHEETS = {"k.insaat."}
 
@@ -441,7 +448,7 @@ def _ensure_finance(lst):
                 ws.update(values=[h], range_name=f"A1:{col_letter(len(h) - 1)}1")
                 created = True
         if created:
-            lst = [w for w in b.worksheets() if not w.title.startswith("_")]
+            lst = _visible(b.worksheets())
     except Exception:
         pass
     return lst
@@ -522,6 +529,8 @@ def colmap(header):
             d["vergi"] = j
         elif "ceza" in f and "ceza" not in d:
             d["ceza"] = j
+        elif "odeme" in f and "durum" in f and "odeme_durum" not in d:
+            d["odeme_durum"] = j
     return d
 
 
@@ -688,3 +697,15 @@ def sync_ceza_borc(old_sn, new_sn, items):
         ws.batch_update(data, value_input_option="USER_ENTERED")
     invalidate(i)
     return changed
+
+
+@_locked
+def set_cells(i, cells):
+    """cells: [(satır, sütun_no(0'dan), değer)] — yalnızca bu hücreleri yazar (satırın geri kalanına dokunmaz)."""
+    if not cells:
+        return 0
+    ws = worksheets()[i]
+    data = [{"range": f"{col_letter(j)}{rn}", "values": [[v]]} for rn, j, v in cells]
+    ws.batch_update(data, value_input_option="USER_ENTERED")
+    invalidate(i)
+    return len(cells)

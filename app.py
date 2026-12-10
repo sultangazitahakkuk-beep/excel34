@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v13"
+APP_VERSION = "v15"
 
 
 def load_users():
@@ -278,6 +278,25 @@ def with_debts(people4, sn):
     return out
 
 
+def _durum_col(tb, linked):
+    return finance._cols(tb["header"]).get("odeme_durum") if linked else None
+
+
+def sync_durum():
+    """Kalan borcu sıfırlanan dosyalarda ÖDEME DURUMU'nu TAHSİL yap (borç tekrar çıkarsa boşalt)."""
+    try:
+        changes = finance.compute_durumlar()
+        per = {}
+        for i, rn, j, val in changes:
+            per.setdefault(i, []).append((rn, j, val))
+        for i, cells in per.items():
+            sheets.set_cells(i, cells)
+        return len(changes)
+    except Exception as e:
+        app.logger.exception(e)
+        return 0
+
+
 def _ceza_col(tb, linked):
     return finance._cols(tb["header"]).get("ceza") if linked else None
 
@@ -503,6 +522,8 @@ def add(i):
                 sheets.sync_ceza_borc(sn, sn, items)
                 if items:
                     detail += " | CEZA BORCU: " + "; ".join(f"{sc} {t}" for sc, _a, t in items)
+            if fin or linked:
+                sync_durum()
             sheets.log(session["user"], "EKLE", tb["title"], row, detail)
             flash(f"Kayıt eklendi (satır {row}).", "ok")
             if back:
@@ -519,7 +540,7 @@ def add(i):
             values = finance.prefill(tb, values, request.args, _today())
     return render_template("form.html", tb=tb, values=values, mode="add", row=None,
                            orig="", linked=linked, people=people_ui, ad_col=_ad_col(tb, linked),
-                           ceza_col=_ceza_col(tb, linked), back=back)
+                           ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), back=back)
 
 
 @app.route("/sheet/<int:i>/view/<int:row>")
@@ -554,8 +575,19 @@ def view(i, row):
                 for rn, vals in rec["rows"]:
                     dosyalar.append({"i": rec["tb"]["i"], "row": rn,
                                      "label": f"{rec['tb']['title']} {rec['tb']['header'][0]} {vals[0]}"})
+    tot = None
+    seen, sb, so, sk = set(), Decimal(0), Decimal(0), Decimal(0)
+    for p in persons:
+        e = p["e"]
+        if e and e["key"] not in seen:
+            seen.add(e["key"])
+            sb += e["borc"]
+            so += e["odeme"]
+            sk += max(e["kalan"], Decimal(0))
+    if seen:
+        tot = {"borc": sb, "odeme": so, "kalan": sk}
     return render_template("view.html", tb=tb, row=row, fields=fields, linked=linked,
-                           persons=persons, sicils=sicils, dosyalar=dosyalar, fin=fin, back=back)
+                           persons=persons, sicils=sicils, dosyalar=dosyalar, fin=fin, back=back, tot=tot)
 
 
 @app.route("/sheet/<int:i>/edit/<int:row>", methods=["GET", "POST"])
@@ -600,7 +632,7 @@ def edit(i, row):
             flash(err, "err")
             return render_template("form.html", tb=tb, values=values, mode="edit", row=row,
                                    orig=request.form.get("orig", ""), linked=linked, people=rows5,
-                                   ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), back=back)
+                                   ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), back=back)
         try:
             changes = sheets.update_row(i, row, values, request.form.get("orig", ""))
         except sheets.Conflict:
@@ -613,6 +645,8 @@ def edit(i, row):
                 changes.append("Kişiler: " + ("; ".join(_pline(p) for p in people) or "(yok)"))
             if sheets.sync_ceza_borc(old_sn, new_sn, items):
                 changes.append("Ceza borçları (BORÇLAR): " + ("; ".join(f"{sc} {t}" for sc, _a, t in items) or "(yok)"))
+        if fin or linked:
+            sync_durum()
         if changes:
             sheets.log(session["user"], "DÜZELT", tb["title"], row, " ; ".join(changes))
             flash("Kayıt güncellendi.", "ok")
@@ -627,7 +661,7 @@ def edit(i, row):
                            orig=sheets.row_hash(cur[1]), linked=linked,
                            people=((with_debts(old_people, old_sn) if old_people
                                     else [p + ("",) for p in seed_people(tb, cur[1])]) if linked else []),
-                           ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), back=back)
+                           ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), back=back)
 
 
 # ===================== RAPOR (Excel indirme + e-posta) =====================
@@ -787,6 +821,15 @@ def rapor():
                            smtp_ok=mailer.configured(), cron_ok=bool(os.environ.get("CRON_TOKEN")))
 
 
+@app.route("/rapor/odeme-durumu", methods=["POST"])
+@login_required
+def odeme_durumu_guncelle():
+    n = sync_durum()
+    sheets.log(session["user"], "ÖDEME DURUMU", "K.İNŞAAT", "", f"{n} dosya güncellendi")
+    flash(f"ÖDEME DURUMU yeniden hesaplandı: {n} dosya güncellendi.", "ok")
+    return redirect(url_for("rapor"))
+
+
 @app.route("/rapor/hepsi.xlsx")
 @login_required
 def rapor_hepsi():
@@ -896,6 +939,7 @@ def cron_haftalik():
                 return "Zaten gönderildi, atlandı.", 200
         except ValueError:
             pass
+    sync_durum()  # rapor çıkmadan önce ödeme durumları güncel olsun
     to = sheets.get_recipients()
     if not to:
         return "Kayıtlı alıcı yok.", 200
