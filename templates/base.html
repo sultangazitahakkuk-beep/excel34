@@ -5,19 +5,27 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head><body>
 {% if session.get('user') %}
+{% set cur = (request.view_args or {}).get('i') %}
 <header>
-  <a class="brand" href="{{ url_for('index') }}">🏗️ Takip</a>
+  <div class="toprow">
+    <a class="pill{% if request.endpoint == 'index' %} active{% endif %}" href="{{ url_for('index') }}">🏠 Ana sayfa</a>
+    <a class="pill{% if request.endpoint == 'rapor' %} active{% endif %}" href="{{ url_for('rapor') }}">📊 Rapor</a>
+    <a class="brand" href="{{ url_for('index') }}">🏗️ Takip</a>
+    <span class="grow"></span>
+    <form class="sp" action="{{ url_for('refresh') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="sec" title="Google E-Tablo'dan yeniden oku">⟳</button></form>
+    <form class="sp" action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="sec">{{ session['user'] }} · Çıkış</button></form>
+  </div>
   <form class="s" action="{{ url_for('search') }}" method="get">
-    <input type="search" name="q" placeholder="Tüm sayfalarda ara (ad, sicil, mahalle...)" value="{{ request.args.get('q','') if request.endpoint=='search' else '' }}">
+    <input type="search" name="q" placeholder="Genel arama: tüm sayfalarda ara (ad, sicil, TC, mahalle...)" value="{{ request.args.get('q','') if request.endpoint=='search' else '' }}">
     <button>Ara</button>
   </form>
-  <form class="sp" action="{{ url_for('refresh') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="sec" title="Google E-Tablo'dan yeniden oku">⟳</button></form>
-  <form class="sp" action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="sec">{{ session['user'] }} · Çıkış</button></form>
 </header>
-<nav class="tabs">
-  <a href="{{ url_for('index') }}">🏠 Ana sayfa</a>
-  <a href="{{ url_for('rapor') }}">📊 Rapor</a>
-  {% for i, t in nav_sheets %}<a href="{{ url_for('sheet_view', i=i) }}">{{ t }}</a>{% endfor %}
+<nav class="menu">
+  {% if nav_fin %}<div class="mrow">{% for i, t in nav_fin %}<a class="pill{% if cur == i %} active{% endif %}" href="{{ url_for('sheet_view', i=i) }}">{{ t }}</a>{% endfor %}</div>{% endif %}
+  <div class="mrow">
+    {% for i, t in nav_main %}<a class="pill primary{% if cur == i %} active{% endif %}" href="{{ url_for('sheet_view', i=i) }}">{{ t }}</a>{% endfor %}
+    {% for i, t in nav_other %}<a class="pill{% if cur == i %} active{% endif %}" href="{{ url_for('sheet_view', i=i) }}">{{ t }}</a>{% endfor %}
+  </div>
 </nav>
 {% if request.endpoint != 'index' %}
 <div class="backbar">{% if back is defined and back %}<a class="btn sec" href="{{ back }}">← Geri</a>{% else %}<a class="btn sec" href="{{ back_parent }}" onclick="if(history.length>1&&document.referrer.indexOf(location.host)>-1){history.back();return false;}">← Geri</a>{% endif %}</div>

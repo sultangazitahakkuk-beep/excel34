@@ -13,12 +13,20 @@
   {% else %}
   <div>
     <label for="c{{ j }}">{{ h }}</label>
-    {% if 'sicil' in fh %}
+    {% if 'iptal turu' in fh %}
+      {% set cur = values[j]|fold %}
+      <select id="c{{ j }}" name="c{{ j }}" style="width:100%">
+        <option value=""></option>
+        <option value="TAM İPTAL" {% if cur == 'tam iptal' %}selected{% endif %}>TAM İPTAL</option>
+        <option value="KISMİ İPTAL" {% if cur == 'kismi iptal' %}selected{% endif %}>KISMİ İPTAL</option>
+        {% if cur and cur not in ('tam iptal', 'kismi iptal') %}<option selected>{{ values[j] }}</option>{% endif %}
+      </select>
+    {% elif 'sicil' in fh and not fin_sheet %}
       <textarea id="c{{ j }}" name="c{{ j }}" placeholder="Sicil numarası">{{ values[j] }}</textarea>
-    {% elif 'aciklama' in fh or 'adres' in fh or 'adi soyadi' in fh or 'adi soyari' in fh %}
+    {% elif 'aciklama' in fh or 'adres' in fh or (('adi soyadi' in fh or 'adi soyari' in fh) and not fin_sheet) %}
       <textarea id="c{{ j }}" name="c{{ j }}">{{ values[j] }}</textarea>
     {% else %}
-      <input type="text" id="c{{ j }}" name="c{{ j }}" value="{{ values[j] }}" {% if j in tb.suggest %}list="dl{{ j }}"{% endif %}>
+      <input type="text" id="c{{ j }}" name="c{{ j }}" value="{{ values[j] }}" {% if j in tb.suggest %}list="dl{{ j }}" onfocus="this.dataset.v=this.value;this.value=''" onblur="if(!this.value)this.value=this.dataset.v||''"{% endif %}>
     {% endif %}
     {% if linked and j == durum_col %}<div class="mut" style="font-size:12px;margin-top:2px">Borcu sistemde olan dosyalarda kalan borç sıfırlanınca otomatik “TAHSİL” yazılır.</div>{% endif %}
     {% if linked and j == ceza_col %}<div class="mut" style="font-size:12px;margin-top:2px">Kişilerin ceza borçlarının toplamından otomatik yazılır.</div>{% endif %}
