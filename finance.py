@@ -240,27 +240,6 @@ def linked_records(key):
     return out
 
 
-def ceza_rows(sn):
-    """Bu dosya numarasına bağlı 'Kaçak inşaat cezası' borçları: {sicil_anahtarı: Decimal}."""
-    out = {}
-    ib = sheets.find_sheet(BORC)
-    if ib is None or not str(sn).strip():
-        return out
-    tb = sheets.get_table(ib)
-    c = _cols(tb["header"])
-    tur, ack = sheets.borc_cols(tb["header"])
-    if "sicil" not in c or "tutar" not in c or tur is None or ack is None:
-        return out
-    marker = f"Dosya {str(sn).strip()}"
-    for _rn, vals, _f in tb["rows"]:
-        if fold(vals[tur]).strip() == fold(sheets.CEZA_TUR) and vals[ack].strip() == marker:
-            d = sheets.to_dec(vals[c["tutar"]])
-            if d:
-                k = skey(vals[c["sicil"]])
-                out[k] = out.get(k, D0) + d
-    return out
-
-
 TAHSIL = "TAHSİL"
 IPTAL_DURUM = "İPTAL"
 

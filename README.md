@@ -106,12 +106,11 @@ Sayfanın en altında "sürüm vXX" yazar; Render yeni kodu aldı mı diye burad
 3. **GitHub gizli anahtarları**: repo → Settings → Secrets and variables → Actions → New repository secret: `CRON_TOKEN` (Render'dakiyle aynı) ve `SITE_URL` (örn. https://kacak-insaat-web.onrender.com, sonunda / olmasın).
 4. `.github/workflows/haftalik-rapor.yml` dosyası repoda olmalı. Actions sekmesinden **Run workflow** ile hemen denenebilir.
 
-## Kişi başına ceza borcu
-- K.İNŞAAT formunda her kişinin satırında **Ceza borcu ₺** alanı var. Borç, sicil üzerinden **BORÇLAR** sayfasına yazılır (borç türü: Kaçak inşaat cezası, açıklama: "Dosya <S.N.>"). BORÇLAR sayfası olduğu gibi kalır; oradan başka borçlar elle girilebilir, onlara dokunulmaz.
-- **CEZA TUTARI** kişilerin ceza borçlarının toplamından otomatik yazılır (alan kilitlenir). Hiçbir kişiye borç yazılmamışsa CEZA TUTARI elle girilebilir.
-- Borç yazılan kişide sicil zorunludur (borç ve ödeme sicil üzerinden takip edilir). Formdan kişi silinir ya da borcu boşaltılırsa o dosyaya bağlı ceza borcu satırı BORÇLAR'dan kalkar.
-- Dosya numarası (S.N.) değişirse BORÇLAR'daki "Dosya ..." açıklaması da güncellenir.
-- Ödemeler ÖDEMELER sayfasından (veya İncele sayfasındaki + Ödeme düğmesiyle) girilir; kalan = borç − ödeme.
+## Kişiler ve borç girişi
+- K.İNŞAAT formundaki **Kişiler** bölümünde her kişi için yalnızca ad soyad, sicil, TC ve vergi no yazılır. Her kişinin üstünde koyu **"1. Kişi — AD SOYAD"**, **"2. Kişi — AD SOYAD"** başlığı çıkar (isim yazdıkça güncellenir, kişi silinince numaralar yenilenir).
+- **Borç, ödeme ve iptal** formdan değil, dosyanın **İncele** sayfasından girilir (kişinin yanındaki **+ Borç**, **+ Ödeme**, **İptal / Kısmi iptal**). Yeni dosya kaydedilince doğrudan İncele sayfası açılır.
+- Dosyanın borcu sistemde varsa **CEZA TUTARI** kilitlidir ve dosya toplamından otomatik yazılır; borcu yoksa elle yazılabilir.
+- Dosya numarası (S.N.) değişirse BORÇLAR ve İPTALLER'deki "Dosya ..." açıklamaları da yeni numaraya güncellenir.
 
 ## Hız (v13)
 - Veriler artık Google'dan **tek istekle** (tüm sayfalar birlikte) okunur; eskiden her sayfa için ayrı istek vardı.
@@ -139,7 +138,8 @@ Sayfanın en altında "sürüm vXX" yazar; Render yeni kodu aldı mı diye burad
 - Ana sayfa, sicil kartı, arama ve Excel raporlarında iptal ayrı gösterilir.
 
 ## Menü düzeni
-- Üstte: **Ana sayfa**, **Rapor**, **Takip** ve sağda ⟳ / kullanıcı; hemen altında tam genişlikte **genel arama** kutusu.
-- Altında iki satır sayfa menüsü: önce **BORÇLAR, ÖDEMELER, KİŞİLER, İPTALLER**; sonra büyük renkli **K.İNŞAAT.** ve diğer sayfalar (GOP ÖDEME, OTOPARK, ...). Açık olan sayfa çerçeveyle vurgulanır. Menü ekrana sığmayınca alt satıra sarar.
-- Menünün altında **← Geri** düğmesi (ana sayfa hariç her sayfada).
-- Düzelt formunda **İPTAL TÜRÜ** sabit seçim kutusudur (TAM İPTAL / KISMİ İPTAL). Tam iptal seçilirse tutar sicilin güncel borcuna eşit olmalıdır. Diğer öneri kutuları (durum, mahalle, borç türü) tıklayınca tüm seçenekleri gösterir.
+- Üstte tek satır: **Takip**, **Ana sayfa**, **Rapor**, geniş **genel arama** kutusu, ⟳ ve kullanıcı/Çıkış. Hepsi aynı yükseklikte.
+- Altında sayfa menüsü: önce **kaçak inşaat grubu** (K.İNŞAAT., BORÇLAR, ÖDEMELER, KİŞİLER, İPTALLER — çerçeveli tek grup), yanında diğer sayfalar. Bütün düğmeler aynı boyuttadır; K.İNŞAAT. yalnızca renkli. Açık sayfa çerçeveyle vurgulanır.
+- Sayfa genişliği ekranı kullanır (en çok 1840 px); tablo ve formlar geniş ekranda daha çok sütun gösterir. Menü ekrana sığmayınca alt satıra sarar.
+- Menünün altında **← Geri** düğmesi (ana sayfa hariç).
+- Düzelt formunda **İPTAL TÜRÜ** sabit seçim kutusudur; tam iptalde tutar sicilin güncel borcuna eşit olmalıdır.

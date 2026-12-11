@@ -623,99 +623,26 @@ def set_state(key, value, user=""):
         ws.update(values=[line], range_name=f"A{k}:D{k}", value_input_option="RAW")
 
 
-# ---------- Kaçak inşaat cezası borçları -> BORÇLAR sayfası (sicil + dosya no ile bağlı) ----------
-CEZA_TUR = "Kaçak inşaat cezası"
-
-
-def borc_cols(header):
-    tur = ack = None
-    for j, h in enumerate(header):
-        f = fold(h)
-        if tur is None and "borc turu" in f:
-            tur = j
-        if ack is None and ("aciklama" in f or "k.no" in f):
-            ack = j
-    return tur, ack
-
-
-@_locked
-def sync_ceza_borc(old_sn, new_sn, items):
-    """items: [(sicil, ad, tutar_metni)]. BORÇLAR'da 'Kaçak inşaat cezası' + 'Dosya <S.N.>' satırlarını
-    forma eşitler: var olanı günceller, yeniyi ekler, formdan kalkanı boşaltır. Diğer borç satırlarına dokunmaz."""
-    i = find_sheet("borclar")
-    if i is None:
-        return 0
-    tb = get_table(i, fresh=True)
-    ws = worksheets()[i]
-    cm = colmap(tb["header"])
-    tur, ack = borc_cols(tb["header"])
-    if "sicil" not in cm or "tutar" not in cm or tur is None or ack is None:
-        return 0
-    old_marker = f"Dosya {str(old_sn).strip()}"
-    new_marker = f"Dosya {str(new_sn).strip()}"
-    n = len(tb["header"])
-    last = col_letter(n - 1)
-    existing = {}
-    for rn, vals, _f in tb["rows"]:
-        if fold(vals[tur]).strip() == fold(CEZA_TUR) and vals[ack].strip() == old_marker:
-            existing.setdefault(skey(vals[cm["sicil"]]), (rn, list(vals)))
-    wanted = {}
-    for sc, ad, tutar in items:
-        wanted[skey(sc)] = (sc.strip(), ad.strip(), tutar)
-    data, appends, changed = [], [], 0
-    for key, (rn, vals) in existing.items():
-        if key in wanted:
-            sc, ad, tutar = wanted[key]
-            row = list(vals)
-            row[cm["sicil"]] = sc
-            if "ad" in cm and ad:
-                row[cm["ad"]] = ad
-            row[cm["tutar"]] = tutar
-            row[ack] = new_marker
-            if row != vals:
-                data.append({"range": f"A{rn}:{last}{rn}", "values": [_prep(row, tb["header"], _num_cols(tb))]})
-                changed += 1
-        else:
-            data.append({"range": f"A{rn}:{last}{rn}", "values": [[""] * n]})
-            changed += 1
-    today = datetime.datetime.now(TZ).strftime("%d.%m.%Y")
-    for key, (sc, ad, tutar) in wanted.items():
-        if key in existing:
+# ---------- Dosya numarası değişince BORÇLAR / İPTALLER açıklamalarındaki "Dosya <S.N.>" etiketi ----------
+def rename_dosya_marker(old_sn, new_sn):
+    """BORÇLAR ve İPTALLER'de 'Dosya <eski>' ile başlayan açıklamaları yeni dosya numarasıyla günceller."""
+    old, new = f"Dosya {str(old_sn).strip()}", f"Dosya {str(new_sn).strip()}"
+    total = 0
+    for name in ("borclar", "iptaller"):
+        i = find_sheet(name)
+        if i is None:
             continue
-        row = [""] * n
-        row[cm["sicil"]] = sc
-        if "ad" in cm:
-            row[cm["ad"]] = ad
-        row[tur] = CEZA_TUR
-        if "tarih" in cm:
-            row[cm["tarih"]] = today
-        row[ack] = new_marker
-        row[cm["tutar"]] = tutar
-        appends.append(row)
-        changed += 1
-    if appends:
-        start = max([r[0] for r in tb["rows"]], default=tb["hr"]) + 1
-        end = start + len(appends) - 1
-        if end > ws.row_count:
-            ws.add_rows(max(10, end - ws.row_count))
-        data.append({"range": f"A{start}:{last}{end}",
-                     "values": [_prep(r, tb["header"], _num_cols(tb)) for r in appends]})
-    if data:
-        ws.batch_update(data, value_input_option="USER_ENTERED")
-    invalidate(i)
-    return changed
-
-
-@_locked
-def set_cells(i, cells):
-    """cells: [(satır, sütun_no(0'dan), değer)] — yalnızca bu hücreleri yazar (satırın geri kalanına dokunmaz)."""
-    if not cells:
-        return 0
-    ws = worksheets()[i]
-    data = [{"range": f"{col_letter(j)}{rn}", "values": [[v]]} for rn, j, v in cells]
-    ws.batch_update(data, value_input_option="USER_ENTERED")
-    invalidate(i)
-    return len(cells)
+        tb = get_table(i)
+        j = col_find(tb["header"], "aciklama")
+        if j is None:
+            continue
+        cells = []
+        for rn, vals, _f in tb["rows"]:
+            v = vals[j].strip()
+            if v == old or v.startswith(old + " "):
+                cells.append((rn, j, new + v[len(old):]))
+        total += set_cells(i, cells) if cells else 0
+    return total
 
 
 def col_find(header, *needles):
@@ -755,3 +682,15 @@ def clear_row(i, row):
     n = len(tb["header"])
     ws.update(values=[[""] * n], range_name=f"A{row}:{col_letter(n - 1)}{row}", value_input_option="RAW")
     invalidate(i)
+
+
+@_locked
+def set_cells(i, cells):
+    """cells: [(satır, sütun_no(0'dan), değer)] — yalnızca bu hücreleri yazar (satırın geri kalanına dokunmaz)."""
+    if not cells:
+        return 0
+    ws = worksheets()[i]
+    data = [{"range": f"{col_letter(j)}{rn}", "values": [[v]]} for rn, j, v in cells]
+    ws.batch_update(data, value_input_option="USER_ENTERED")
+    invalidate(i)
+    return len(cells)
