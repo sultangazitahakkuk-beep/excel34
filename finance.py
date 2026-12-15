@@ -146,10 +146,15 @@ def prepare(tb, values, row=None):
         if tur_j is not None and fold(values[tur_j]).strip().startswith("tam") and d != limit:
             return values, (f"Tam iptalde tutar sicilin güncel borcuna ({tl(limit)} ₺) eşit olmalı. "
                             "Kısmi iptal seç ya da dosyanın İptal sayfasını kullan.")
+    pi = people_index().get(skey(s), {})
     if "ad" in c and not values[c["ad"]].strip():
-        names = people_index().get(skey(s), {}).get("names", [])
+        names = pi.get("names", [])
         if names:
             values[c["ad"]] = " / ".join(names[:3])
+    if "tc" in c and not values[c["tc"]].strip() and pi.get("tc"):
+        values[c["tc"]] = ", ".join(pi["tc"])
+    if "vergi" in c and not values[c["vergi"]].strip() and pi.get("vergi"):
+        values[c["vergi"]] = ", ".join(pi["vergi"])
     return values, None
 
 
@@ -286,4 +291,44 @@ def compute_updates():
                     want = ""
                 if cf in ("", "tahsil", "iptal") and fold(want) != cf:
                     out.append((i, rn, od, want))
+    out += _tc_backfill()
     return out
+
+
+def _tc_backfill():
+    """BORÇLAR / ÖDEMELER / İPTALLER'de TC ve vergi no hücresi boşsa sicilden doldurur."""
+    pidx = people_index()
+    out = []
+    for i, _t in enumerate(sheets.titles()):
+        tb = sheets.get_table(i)
+        if not is_finance(tb["title"]):
+            continue
+        c = _cols(tb["header"])
+        if "sicil" not in c or ("tc" not in c and "vergi" not in c):
+            continue
+        for rn, vals, _f in tb["rows"]:
+            pi = pidx.get(skey(vals[c["sicil"]]))
+            if not pi:
+                continue
+            for key in ("tc", "vergi"):
+                if key in c and not vals[c[key]].strip() and pi.get(key):
+                    v = ", ".join(pi[key])
+                    out.append((i, rn, c[key], "'" + v if v.isdigit() else v))
+    return out
+
+
+def dosya_kayitlari(tb, sn):
+    """Dosyadaki kişilerin sicilleri üzerinden BORÇLAR / ÖDEMELER / İPTALLER satırları (sayfa sırasıyla)."""
+    fin = summary()
+    by = fin["by"]
+    keys = {skey(p["sicil"]) for p in dosya_kisiler(tb, sn) if p["sicil"]}
+    out = {"borc": [], "odeme": [], "iptal": []}
+    for k in keys:
+        e = by.get(k)
+        if e:
+            out["borc"] += e["borclar"]
+            out["odeme"] += e["odemeler"]
+            out["iptal"] += e["iptaller"]
+    for v in out.values():
+        v.sort(key=lambda r: r[0])
+    return out, fin

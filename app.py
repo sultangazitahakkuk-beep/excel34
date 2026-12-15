@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v18"
+APP_VERSION = "v19"
 
 
 def load_users():
@@ -88,7 +88,7 @@ def nav():
         try:
             titles = sheets.titles()
             by_key = {sheets.fold(t.strip()): (i, t) for i, t in enumerate(titles)}
-            fin = [by_key[k] for k in ("borclar", "odemeler", "kisiler", "iptaller") if k in by_key]
+            fin = [by_key[k] for k in ("kisiler", "borclar", "odemeler", "iptaller") if k in by_key]
             main = [(i, t) for i, t in enumerate(titles) if sheets.is_linked(t)]
             used = {i for i, _t in fin} | {i for i, _t in main}
             other = [(i, t) for i, t in enumerate(titles) if i not in used]
@@ -267,6 +267,142 @@ def _durum_col(tb, linked):
     return finance._cols(tb["header"]).get("odeme_durum") if linked else None
 
 
+def _fin_entries():
+    """Formdaki yeni borç (bk_), ödeme (od_) ve iptal (ip_) satırları."""
+    spec = {"bk": ["kisi", "tarih", "tur", "ack", "tutar"],
+            "od": ["kisi", "tarih", "makbuz", "ack", "tutar"],
+            "ip": ["kisi", "tarih", "tur", "ack", "tutar"]}
+    out = {}
+    for pre, fields in spec.items():
+        cols = [request.form.getlist(f"{pre}_{f}") for f in fields]
+        n = max((len(c) for c in cols), default=0)
+        cols = [c + [""] * (n - len(c)) for c in cols]
+        rows = []
+        for r in zip(*cols):
+            d = dict(zip(fields, (x.strip() for x in r)))
+            tam = pre == "ip" and sheets.fold(d["tur"]).startswith("tam")
+            if d["tutar"] or d["ack"] or d.get("makbuz") or tam:
+                rows.append(d)
+        out[pre] = rows
+    return out
+
+
+def check_fin_entries(people, sn, ent):
+    """Yeni borç / ödeme / iptal satırlarını doğrular. (hata, satırlar) döner."""
+    rows = {"bk": [], "od": [], "ip": []}
+    if not any(ent.values()):
+        return None, rows
+    if not sn:
+        return "Borç / ödeme / iptal için S.N. (dosya no) dolu olmalı.", rows
+    kisi = {finance.skey(sc): (a, sc, tc, vg) for a, sc, tc, vg in people if sc}
+    fin = finance.summary()
+    for pre, idx, ad in (("bk", "ib", "BORÇLAR"), ("od", "io", "ÖDEMELER"), ("ip", "ii", "İPTALLER")):
+        if ent[pre] and fin[idx] is None:
+            return f"{ad} sayfası bulunamadı. Siteyi yenileyip (⟳) tekrar dene.", rows
+    by = fin["by"]
+    run = {}
+
+    def net(k):
+        e = by.get(k)
+        return ((e["borc"] - e["iptal"]) if e else Decimal(0)) + run.get(k, Decimal(0))
+    for pre, label in (("bk", "Borç"), ("od", "Ödeme"), ("ip", "İptal")):
+        for d in ent[pre]:
+            k = finance.skey(d["kisi"])
+            if k not in kisi:
+                return f"{label}: sicili olan bir kişi seçmelisin.", rows
+            who = kisi[k][0] or kisi[k][1]
+            if pre == "ip" and sheets.fold(d["tur"]).startswith("tam") and not d["tutar"]:
+                amt = net(k)
+                if amt <= 0:
+                    return f"{who}: iptal edilecek borç yok.", rows
+            else:
+                amt = sheets.to_dec(d["tutar"])
+                if amt is None or amt <= 0:
+                    return f"{label} ({who}): tutar geçersiz (örn. 5000 veya 5.000,50).", rows
+            if pre == "ip":
+                avail = net(k)
+                if amt > avail:
+                    return f"İptal ({who}): tutar güncel borcu ({finance.tl(avail)} ₺) aşamaz.", rows
+                if sheets.fold(d["tur"]).startswith("tam") and amt != avail:
+                    return f"İptal ({who}): tam iptalde tutar güncel borca ({finance.tl(avail)} ₺) eşit olmalı.", rows
+                run[k] = run.get(k, Decimal(0)) - amt
+            elif pre == "bk":
+                run[k] = run.get(k, Decimal(0)) + amt
+            rows[pre].append(dict(d, p=kisi[k], tutar=amt))
+    return None, rows
+
+
+def _fin_row(header, pre, it, sn):
+    c = finance._cols(header)
+    r = [""] * len(header)
+    a, sc, tc, vg = it["p"]
+    r[c["sicil"]] = sc
+    if "ad" in c:
+        r[c["ad"]] = a
+    if "tc" in c:
+        r[c["tc"]] = tc
+    if "vergi" in c:
+        r[c["vergi"]] = vg
+    if "tarih" in c:
+        r[c["tarih"]] = it["tarih"] or _today()
+    j = sheets.col_find(header, "aciklama")
+    if j is not None:
+        r[j] = f"Dosya {sn}" + (f" · {it['ack']}" if it["ack"] else "")
+    if pre == "bk":
+        j = sheets.col_find(header, "borc", "turu")
+        if j is not None:
+            r[j] = it["tur"] or "Kaçak inşaat cezası"
+    elif pre == "ip":
+        j = sheets.col_find(header, "iptal", "turu")
+        if j is not None:
+            r[j] = "TAM İPTAL" if sheets.fold(it["tur"]).startswith("tam") else "KISMİ İPTAL"
+    else:
+        j = sheets.col_find(header, "makbuz")
+        if j is not None:
+            r[j] = it["makbuz"]
+    r[c["tutar"]] = f"{it['tutar']:.2f}".replace(".", ",")
+    return r
+
+
+def save_fin_entries(rows, sn):
+    """Doğrulanmış satırları BORÇLAR / ÖDEMELER / İPTALLER sayfalarına yazar. Yazılan satır sayısı döner."""
+    fin = finance.summary()
+    n = 0
+    for pre, idx, tbk in (("bk", "ib", "tb_borc"), ("od", "io", "tb_odeme"), ("ip", "ii", "tb_iptal")):
+        items = rows[pre]
+        if items:
+            tbx = fin[tbk]
+            sheets.append_rows(fin[idx], [_fin_row(tbx["header"], pre, it, sn) for it in items])
+            n += len(items)
+    return n
+
+
+def _fin_context(tb, linked, sn):
+    """Düzelt formunda gösterilecek mevcut borç / ödeme / iptal kayıtları ve dosya toplamı."""
+    if not linked or not str(sn).strip():
+        return {"kayit": None, "fsum": None, "tot": None}
+    try:
+        kayit, fsum = finance.dosya_kayitlari(tb, sn)
+        kisiler = finance.dosya_kisiler(tb, sn)
+        seen, sb, si, so, sk = set(), Decimal(0), Decimal(0), Decimal(0), Decimal(0)
+        for k in kisiler:
+            e = k["e"]
+            if e and e["key"] not in seen:
+                seen.add(e["key"])
+                sb += e["borc"]
+                si += e["iptal"]
+                so += e["odeme"]
+                sk += max(e["kalan"], Decimal(0))
+        tot = {"borc": sb - si, "iptal": si, "odeme": so, "kalan": sk} if seen else None
+        return {"kayit": kayit, "fsum": fsum, "tot": tot}
+    except Exception as e:
+        app.logger.exception(e)
+        return {"kayit": None, "fsum": None, "tot": None}
+
+
+_NO_FIN = {"bk": [], "od": [], "ip": []}
+
+
 def sync_durum():
     """Kaçak inşaat dosyalarında CEZA TUTARI (= dosya toplamı) ve ÖDEME DURUMU (TAHSİL / İPTAL) hücrelerini eşitler."""
     try:
@@ -333,14 +469,12 @@ def index():
     for i, _t in enumerate(sheets.titles()):
         tb = sheets.get_table(i)
         cards.append({"i": i, "title": tb["title"], "count": len(tb["rows"])})
-    fin, top = None, []
+    fin = None
     try:
         fin = finance.summary()
-        top = sorted([e for e in fin["by"].values() if e["kalan"] > 0],
-                     key=lambda e: -e["kalan"])[:10]
     except Exception as e:
         app.logger.exception(e)
-    return render_template("index.html", cards=cards, fin=fin, top=top)
+    return render_template("index.html", cards=cards, fin=fin)
 
 
 @app.route("/sicil")
@@ -396,7 +530,7 @@ def sheet_view(i):
                            pages=pages, total=total, extra=ex, debt=debt)
 
 
-_BAGLI = ("kisiler", "borclar", "odemeler")
+_BAGLI = ("kisiler", "borclar", "odemeler", "iptaller")
 
 
 @app.route("/search")
@@ -473,11 +607,13 @@ def add(i):
     linked = sheets.is_linked(tb["title"])
     fin = finance.is_finance(tb["title"])
     people, people_ui = [], []
+    fin_new = _NO_FIN
     back = safe_back(request.values.get("back"))
     if request.method == "POST":
         values = read_form(n)
         people = _people_rows() if linked else []
         people_ui = people
+        fin_new = _fin_entries() if linked else _NO_FIN
         if linked:
             values = apply_names(tb, values, people)
         sn = values[0].strip()
@@ -494,6 +630,9 @@ def add(i):
             err = "Kişileri dosyayla eşleştirmek için S.N. (dosya no) dolu olmalı."
         if not err:
             err = finance.check_ids(tb, values) or finance.check_people(people)
+        fin_rows = None
+        if not err and linked:
+            err, fin_rows = check_fin_entries(people, sn, fin_new)
         if err:
             flash(err, "err")
         else:
@@ -502,6 +641,9 @@ def add(i):
             if linked and people:
                 sheets.save_people(tb["title"], sn, sn, people)
                 detail += " | KİŞİLER: " + "; ".join(_pline(p) for p in people)
+            if linked and fin_rows and any(fin_rows.values()):
+                nf = save_fin_entries(fin_rows, sn)
+                detail += f" | BORÇ/ÖDEME/İPTAL: {nf} satır"
             if fin or linked:
                 sync_durum()
             sheets.log(session["user"], "EKLE", tb["title"], row, detail)
@@ -523,6 +665,7 @@ def add(i):
             values = finance.prefill(tb, values, request.args, _today())
     return render_template("form.html", tb=tb, values=values, mode="add", row=None,
                            orig="", linked=linked, people=people_ui, ad_col=_ad_col(tb, linked), ceza_auto=False,
+                           fin_new=fin_new, today=_today(), **_fin_context(tb, False, ""),
                            ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), fin_sheet=fin, back=back)
 
 
@@ -687,9 +830,11 @@ def edit(i, row):
     old_sn = cur[1][0].strip()
     old_people = people_of(tb, old_sn) if linked else []
     back = safe_back(request.values.get("back"))
+    fin_new = _NO_FIN
     if request.method == "POST":
         values = read_form(n)
         people = _people_rows() if linked else []
+        fin_new = _fin_entries() if linked else _NO_FIN
         if linked:
             values = apply_names(tb, values, people)
         new_sn = values[0].strip()
@@ -706,10 +851,14 @@ def edit(i, row):
                 err = "Kişileri dosyayla eşleştirmek için S.N. (dosya no) dolu olmalı."
         if not err:
             err = finance.check_ids(tb, values) or finance.check_people(people)
+        fin_rows = None
+        if not err and linked:
+            err, fin_rows = check_fin_entries(people, new_sn, fin_new)
         if err:
             flash(err, "err")
             return render_template("form.html", tb=tb, values=values, mode="edit", row=row,
                                    orig=request.form.get("orig", ""), linked=linked, people=people,
+                                   fin_new=fin_new, today=_today(), **_fin_context(tb, linked, old_sn),
                                    ceza_auto=_ceza_auto(tb, linked, old_sn),
                                    ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), fin_sheet=fin, back=back)
         try:
@@ -724,6 +873,9 @@ def edit(i, row):
                 changes.append("Kişiler: " + ("; ".join(_pline(p) for p in people) or "(yok)"))
             if old_sn and new_sn and old_sn != new_sn:
                 sheets.rename_dosya_marker(old_sn, new_sn)
+            if fin_rows and any(fin_rows.values()):
+                nf = save_fin_entries(fin_rows, new_sn)
+                changes.append(f"Borç/ödeme/iptal: {nf} satır eklendi")
         if fin or linked:
             sync_durum()
         if changes:
@@ -739,6 +891,7 @@ def edit(i, row):
     return render_template("form.html", tb=tb, values=cur[1], mode="edit", row=row,
                            orig=sheets.row_hash(cur[1]), linked=linked,
                            people=((old_people or seed_people(tb, cur[1])) if linked else []),
+                           fin_new=_NO_FIN, today=_today(), **_fin_context(tb, linked, old_sn),
                            ceza_auto=_ceza_auto(tb, linked, old_sn),
                            ad_col=_ad_col(tb, linked), ceza_col=_ceza_col(tb, linked), durum_col=_durum_col(tb, linked), fin_sheet=fin, back=back)
 
@@ -935,6 +1088,78 @@ def rapor_tek(i):
     sheets.log(session["user"], "RAPOR", tb["title"], "",
                f"Excel indirildi ({len(rows)} satır" + (f", filtre: {q})" if q else ")"))
     return _xlsx_response(wb, f"{slug}-{_today()}.xlsx")
+
+
+def _sicil_bazli(fin, kind):
+    """Ödemeler / iptaller için sicil bazlı özet çalışma kitabı."""
+    lst = "odemeler" if kind == "odeme" else "iptaller"
+    tbx = fin["tb_" + kind]
+    c = finance._cols(tbx["header"])
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Ödemeler (sicil bazlı)" if kind == "odeme" else "İptaller (sicil bazlı)"
+    ws.append(["SİCİL", "ADI SOYADI", "TC KİMLİK NO", "VERGİ NO", "ADET", "TOPLAM", "SON TARİH"])
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="1B5FA8")
+    rows, toplam, adet = [], Decimal(0), 0
+    for e in fin["by"].values():
+        items = e[lst]
+        if not items:
+            continue
+        pi = fin["pidx"].get(e["key"], {})
+        son = items[-1][1][c["tarih"]] if "tarih" in c else ""
+        rows.append([e["sicil"] or "(sicilsiz)", e["ad"], ", ".join(pi.get("tc", [])),
+                     ", ".join(pi.get("vergi", [])), len(items), float(e[kind]), son])
+        toplam += e[kind]
+        adet += len(items)
+    rows.sort(key=lambda r: -r[5])
+    for r in rows:
+        ws.append(r)
+    ws.append(["", "TOPLAM", "", "", adet, float(toplam), ""])
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    for col, w in zip("ABCDEFG", (14, 34, 16, 14, 8, 16, 14)):
+        ws.column_dimensions[col].width = w
+    for row in ws.iter_rows(min_row=2, min_col=6, max_col=6):
+        for cell in row:
+            cell.number_format = "#,##0.00"
+    ws.freeze_panes = "A2"
+    return wb
+
+
+def _toplu(fin, kind):
+    """Ödemeler / iptaller için tüm kayıtlar (toplu) + alt toplam."""
+    tbx = fin["tb_" + kind]
+    wb = Workbook()
+    wb.remove(wb.active)
+    ws = wb.create_sheet("Ödemeler (toplu)" if kind == "odeme" else "İptaller (toplu)")
+    _fill_sheet(ws, tbx, tbx["rows"])
+    c = finance._cols(tbx["header"])
+    if "tutar" in c:
+        total = sum((sheets.to_dec(r[1][c["tutar"]]) or Decimal(0) for r in tbx["rows"]), Decimal(0))
+        line = [""] * len(tbx["header"])
+        line[0] = "TOPLAM"
+        line[c["tutar"]] = float(total)
+        ws.append(line)
+        for cell in ws[ws.max_row]:
+            cell.font = Font(bold=True)
+    return wb
+
+
+@app.route("/rapor/liste/<kind>/<mode>.xlsx")
+@login_required
+def rapor_liste(kind, mode):
+    if kind not in ("odemeler", "iptaller") or mode not in ("sicil", "toplu"):
+        abort(404)
+    k = "odeme" if kind == "odemeler" else "iptal"
+    fin = finance.summary()
+    if fin["tb_" + k] is None:
+        flash(f"{'ÖDEMELER' if k == 'odeme' else 'İPTALLER'} sayfası bulunamadı.", "err")
+        return redirect(url_for("rapor"))
+    wb = _sicil_bazli(fin, k) if mode == "sicil" else _toplu(fin, k)
+    sheets.log(session["user"], "RAPOR", kind.upper(), "", f"{mode} Excel indirildi")
+    return _xlsx_response(wb, f"{kind}-{'sicil-bazli' if mode == 'sicil' else 'toplu'}-{_today()}.xlsx")
 
 
 @app.route("/rapor/kalan.xlsx")

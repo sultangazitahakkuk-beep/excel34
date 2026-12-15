@@ -428,9 +428,9 @@ def save_people(title, old_sn, new_sn, persons):
 
 # ---------- Borç / ödeme sayfaları ----------
 FINANCE_SHEETS = {
-    "BORÇLAR": ["SİCİL", "ADI SOYADI", "BORÇ TÜRÜ", "TARİH", "K.NO./AÇIKLAMA", "TUTAR"],
-    "ÖDEMELER": ["SİCİL", "ADI SOYADI", "TARİH", "MAKBUZ NO", "AÇIKLAMA", "TUTAR"],
-    "İPTALLER": ["SİCİL", "ADI SOYADI", "TARİH", "İPTAL TÜRÜ", "K.NO./AÇIKLAMA", "TUTAR"],
+    "BORÇLAR": ["SİCİL", "ADI SOYADI", "BORÇ TÜRÜ", "TARİH", "K.NO./AÇIKLAMA", "TUTAR", "TC KİMLİK NO", "VERGİ NO"],
+    "ÖDEMELER": ["SİCİL", "ADI SOYADI", "TARİH", "MAKBUZ NO", "AÇIKLAMA", "TUTAR", "TC KİMLİK NO", "VERGİ NO"],
+    "İPTALLER": ["SİCİL", "ADI SOYADI", "TARİH", "İPTAL TÜRÜ", "K.NO./AÇIKLAMA", "TUTAR", "TC KİMLİK NO", "VERGİ NO"],
 }
 FIN_KEYS = {fold(t) for t in FINANCE_SHEETS}
 DEFAULT_IPTAL_TURU = ["TAM İPTAL", "KISMİ İPTAL"]
@@ -456,9 +456,30 @@ def _ensure_finance(lst):
                 created = True
         if created:
             lst = _visible(b.worksheets())
+        _migrate_finance_headers(lst)
     except Exception:
         pass
     return lst
+
+
+def _migrate_finance_headers(lst):
+    """Eski BORÇLAR / ÖDEMELER / İPTALLER sayfalarının sonuna TC KİMLİK NO ve VERGİ NO başlıklarını ekler."""
+    for w in lst:
+        if fold(w.title.strip()) not in FIN_KEYS:
+            continue
+        try:
+            hdr = w.row_values(1)
+            low = [fold(h) for h in hdr]
+            need = []
+            if not any(re.search(r"\btc\b|kimlik", f) for f in low):
+                need.append("TC KİMLİK NO")
+            if not any("vergi" in f for f in low):
+                need.append("VERGİ NO")
+            if need and hdr:
+                j = len(hdr)
+                w.update(values=[need], range_name=f"{col_letter(j)}1:{col_letter(j + len(need) - 1)}1")
+        except Exception:
+            pass
 
 
 def find_sheet(foldname):

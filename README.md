@@ -107,10 +107,15 @@ Sayfanın en altında "sürüm vXX" yazar; Render yeni kodu aldı mı diye burad
 4. `.github/workflows/haftalik-rapor.yml` dosyası repoda olmalı. Actions sekmesinden **Run workflow** ile hemen denenebilir.
 
 ## Kişiler ve borç girişi
-- K.İNŞAAT formundaki **Kişiler** bölümünde her kişi için yalnızca ad soyad, sicil, TC ve vergi no yazılır. Her kişinin üstünde koyu **"1. Kişi — AD SOYAD"**, **"2. Kişi — AD SOYAD"** başlığı çıkar (isim yazdıkça güncellenir, kişi silinince numaralar yenilenir).
-- **Borç, ödeme ve iptal** formdan değil, dosyanın **İncele** sayfasından girilir (kişinin yanındaki **+ Borç**, **+ Ödeme**, **İptal / Kısmi iptal**). Yeni dosya kaydedilince doğrudan İncele sayfası açılır.
-- Dosyanın borcu sistemde varsa **CEZA TUTARI** kilitlidir ve dosya toplamından otomatik yazılır; borcu yoksa elle yazılabilir.
+- K.İNŞAAT formundaki **Kişiler** bölümünde her kişi için ad soyad, sicil, TC ve vergi no **aynı satırda** yazılır; her kişinin üstünde koyu **"1. Kişi — AD SOYAD"** başlığı çıkar.
+- Formun altındaki **Borç, ödeme ve iptal** bölümünden dosyaya borç, ödeme ve iptal satırları **doğrudan eklenir** ("+ Borç ekle", "+ Ödeme ekle", "+ İptal ekle"). Kişi, yukarıdaki sicili yazılı kişilerden seçilir; tarih bugün gelir; açıklama "Dosya <S.N.>" ile yazılır. Dosyanın geçmiş borç/ödeme/iptal kayıtları aynı bölümde listelenir (Düzelt ile ilgili sayfada değiştirilir). Hepsi kayıt sırasında BORÇLAR, ÖDEMELER, İPTALLER sayfalarına yazılır; gerekirse bu sayfalardan da takip edilir.
+- İptalde tür seçilir (KISMİ / TAM); tamda tutar boş bırakılırsa kişinin tüm güncel borcu iptal edilir. İptal, kişinin güncel borcunu (aynı formda eklenen borç dahil) aşamaz.
+- Borç, ödeme ve iptal **İncele** sayfasından da girilebilir (+ Borç, + Ödeme, İptal / Kısmi iptal). Yeni dosya kaydedilince doğrudan İncele sayfası açılır.
+- Dosyanın borcu sistemde varsa **CEZA TUTARI** kilitlidir ve dosya toplamından (borç − iptal) otomatik yazılır; borcu yoksa elle yazılabilir.
 - Dosya numarası (S.N.) değişirse BORÇLAR ve İPTALLER'deki "Dosya ..." açıklamaları da yeni numaraya güncellenir.
+
+## TC / vergi no mali sayfalarda
+- BORÇLAR, ÖDEMELER ve İPTALLER sayfalarının sonuna **TC KİMLİK NO** ve **VERGİ NO** sütunları eklenir (var olan sayfalara ilk açılışta başlıklar kendiliğinden eklenir). Yeni kayıtlarda sicilden otomatik dolar; eski satırlar **Ceza tutarı ve ödeme durumlarını yeniden hesapla** ile doldurulur. TC ile arama bu sayfalardaki kayıtları da bulur.
 
 ## Hız (v13)
 - Veriler artık Google'dan **tek istekle** (tüm sayfalar birlikte) okunur; eskiden her sayfa için ayrı istek vardı.
@@ -138,8 +143,13 @@ Sayfanın en altında "sürüm vXX" yazar; Render yeni kodu aldı mı diye burad
 - Ana sayfa, sicil kartı, arama ve Excel raporlarında iptal ayrı gösterilir.
 
 ## Menü düzeni
-- Üstte tek satır: **Takip**, **Ana sayfa**, **Rapor**, geniş **genel arama** kutusu, ⟳ ve kullanıcı/Çıkış. Hepsi aynı yükseklikte.
-- Altında sayfa menüsü: önce **kaçak inşaat grubu** (K.İNŞAAT., BORÇLAR, ÖDEMELER, KİŞİLER, İPTALLER — çerçeveli tek grup), yanında diğer sayfalar. Bütün düğmeler aynı boyuttadır; K.İNŞAAT. yalnızca renkli. Açık sayfa çerçeveyle vurgulanır.
-- Sayfa genişliği ekranı kullanır (en çok 1840 px); tablo ve formlar geniş ekranda daha çok sütun gösterir. Menü ekrana sığmayınca alt satıra sarar.
-- Menünün altında **← Geri** düğmesi (ana sayfa hariç).
+- Üstte tek satır: **Takip**, **Ana sayfa**, **Rapor**, geniş **genel arama**, ⟳ ve kullanıcı/Çıkış. Hepsi aynı yükseklikte.
+- Altında sayfa menüsü: önce çerçeveli **kaçak inşaat grubu** sırasıyla **K.İNŞAAT., KİŞİLER, BORÇLAR, ÖDEMELER, İPTALLER**, yanında diğer sayfalar. Bütün düğmeler aynı boyuttadır; K.İNŞAAT. yalnızca renkli. Açık sayfa çerçeveyle vurgulanır.
+- Sayfa ekranın tamamını kullanır; yazılar ve düğmeler daha büyüktür (okunaklı). Menü ekrana sığmayınca alt satıra sarar.
+- Menünün altında dolu mavi **← Geri** düğmesi (ana sayfa hariç).
+- Ana sayfada yalnızca **Kaçak inşaat borç ve ödeme özeti** kartları, sorgu kutusu ve + Borç / + Ödeme düğmeleri vardır (kalan borç Excel'i ve en yüksek 10 sicil listesi Rapor sekmesine bırakıldı).
 - Düzelt formunda **İPTAL TÜRÜ** sabit seçim kutusudur; tam iptalde tutar sicilin güncel borcuna eşit olmalıdır.
+
+## Rapor Excel'leri
+- **Tüm sayfalar** tek Excel (sekmeler) ve her sayfa ayrı.
+- **Kalan borç** (sicil bazlı), **Ödemeler** ve **İptaller**: hem **sicil bazlı** (her sicil için adet, toplam, son tarih; TC/vergi no ile) hem **toplu** (tüm satırlar, altta toplam).
