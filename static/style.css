@@ -100,3 +100,59 @@ main{max-width:var(--maxw);padding:0 20px;margin:14px auto}
   a.pill,a.pill.primary{padding:0 10px;font-size:13px}
   .mgroup{border-radius:14px}
 }
+
+/* ===== v19: daha geniş + daha okunaklı, kişi satırı tek satır, borç/ödeme/iptal bölümleri ===== */
+:root{--maxw:none;--h:42px}
+body{font-size:17px;line-height:1.5}
+.wrap{max-width:none;padding:0 28px}
+main{max-width:none;padding:0 28px;margin:16px auto}
+.backbar{max-width:none;padding:0 28px;margin:12px auto 0}
+header .topbar{gap:10px}
+header .brand{font-size:17px}
+a.pill,header button,header input[type=search]{font-size:15px}
+a.pill.primary{font-size:15px;padding:0 16px}
+nav.menu .mrow{gap:10px}
+.mgroup{gap:8px;padding:5px}
+.backbar a.btn{display:inline-flex;align-items:center;height:var(--h);padding:0 24px;font-size:15px}
+input,select,textarea,button,.btn{font-size:16px}
+button,.btn{padding:10px 18px}
+input[type=text],input[type=search],input[type=password],select{min-height:42px}
+.tw table{font-size:16px}
+th{font-size:14px}
+th,td{padding:10px 12px}
+.form{gap:16px;padding:20px}
+.form label,.dl .k{font-size:14px}
+.dl .v{font-size:18px}
+.dl{padding:20px;gap:18px}
+.card h3{font-size:20px}
+.bar h2,h2{font-size:26px}
+h3{font-size:20px}
+.mut{font-size:inherit}
+
+/* kişi satırı: ad, sicil, TC, vergi no aynı satırda */
+.pr{grid-template-columns:minmax(0,2.2fr) repeat(3,minmax(0,1fr)) auto;align-items:center;gap:10px;padding:12px}
+.pr .pk-title{grid-column:1/-1;font-size:17px}
+.pr .nm{grid-column:auto}
+.ppl-h{font-size:17px}
+
+/* borç / ödeme / iptal giriş satırları */
+.finblock{margin:16px 0 8px}
+.finblock h4{margin:0 0 8px;font-size:18px}
+.fr{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,2fr) minmax(0,1fr) auto;gap:10px;margin-bottom:10px;align-items:center}
+.fr input,.fr select{width:100%;min-width:0}
+.totline{margin:6px 0 4px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.repgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:10px}
+.rep{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.rep .act{display:flex;gap:8px;flex-wrap:wrap}
+
+@media (max-width:1000px){
+  .pr{grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+  .pr .nm{grid-column:1/-1}
+  .fr{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:520px){
+  body{font-size:16px}
+  .wrap,main,.backbar{padding:0 12px}
+  .pr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fr{grid-template-columns:minmax(0,1fr)}
+}
