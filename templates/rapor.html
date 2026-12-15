@@ -41,9 +41,18 @@
   {% if last %}<p class="mut" style="margin:10px 0 0">Son gönderim: {{ last[1] }} — {{ last[0] }}</p>{% endif %}
 </div>
 <div class="card" style="margin-bottom:14px">
-  <h3>Kalan borç</h3>
-  <div class="n">Sicil bazında toplam borç, ödeme ve kalan.</div>
-  <a class="btn" href="{{ url_for('rapor_kalan') }}">⬇ Kalan borç Excel</a>
+  <h3>Kalan borç, ödemeler ve iptaller</h3>
+  <div class="n">Sicil bazlı: her sicil için toplam. Toplu: bütün kayıtlar satır satır (altta toplam).</div>
+  <div class="repgrid">
+    <div class="rep"><b>Kalan borç</b><span class="mut">sicil bazında borç, iptal, ödeme ve kalan</span>
+      <a class="btn" href="{{ url_for('rapor_kalan') }}">⬇ Sicil bazlı</a></div>
+    <div class="rep"><b>Ödemeler</b><span class="mut">tüm ödemeler</span>
+      <div class="act"><a class="btn" href="{{ url_for('rapor_liste', kind='odemeler', mode='sicil') }}">⬇ Sicil bazlı</a>
+      <a class="btn sec" href="{{ url_for('rapor_liste', kind='odemeler', mode='toplu') }}">⬇ Toplu</a></div></div>
+    <div class="rep"><b>İptaller</b><span class="mut">tüm iptaller</span>
+      <div class="act"><a class="btn" href="{{ url_for('rapor_liste', kind='iptaller', mode='sicil') }}">⬇ Sicil bazlı</a>
+      <a class="btn sec" href="{{ url_for('rapor_liste', kind='iptaller', mode='toplu') }}">⬇ Toplu</a></div></div>
+  </div>
 </div>
 <div class="grid">
 {% for c in cards %}

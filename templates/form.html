@@ -71,6 +71,73 @@
     });
   })();
   </script>
+
+  <div class="ppl fin-sec">
+    <div class="ppl-h"><b>Borç, ödeme ve iptal</b> <span class="mut">— yeni kayıtları buradan gir; geçmiş kayıtlar altta listelenir. Kişi, yukarıdaki kişilerden seçilir (sicili yazılı olmalı). Gerekirse BORÇLAR / ÖDEMELER / İPTALLER sayfalarından da takip edilir.</span></div>
+    {% if tot %}<div class="totline">Toplam borç <b>{{ tot.borc|tl }} ₺</b>{% if tot.iptal > 0 %} · İptal edilen <b>{{ tot.iptal|tl }} ₺</b>{% endif %} · Ödenen <b>{{ tot.odeme|tl }} ₺</b> · Kalan <b style="color:{{ 'var(--err)' if tot.kalan > 0 else 'var(--ok)' }}">{{ tot.kalan|tl }} ₺</b></div>{% endif %}
+    {% for pre, title, one, tkey, tbk, idxk in [('bk','Borçlar','Borç','borc','tb_borc','ib'),('od','Ödemeler','Ödeme','odeme','tb_odeme','io'),('ip','İptaller','İptal','iptal','tb_iptal','ii')] %}
+    <div class="finblock">
+      <h4>{{ title }}</h4>
+      {% if kayit and fsum and fsum[tbk] and kayit[tkey] %}
+      <div class="tw" style="margin-bottom:8px"><table>
+        <tr><th></th>{% for h in fsum[tbk].header %}<th>{{ h }}</th>{% endfor %}</tr>
+        {% for rn, vals in kayit[tkey] %}<tr><td class="act"><a href="{{ url_for('edit', i=fsum[idxk], row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+      </table></div>
+      {% endif %}
+      <div class="fin-rows" id="fr-{{ pre }}"></div>
+      <button type="button" class="sec fin-add" data-pre="{{ pre }}">+ {{ one }} ekle</button>
+    </div>
+    {% endfor %}
+    <datalist id="dl-bturu"><option value="Kaçak inşaat cezası"><option value="İdari para cezası"><option value="Emlak vergisi"><option value="Ecrimisil / kira bedeli"><option value="Otopark"><option value="GOP ödemesi"></datalist>
+    <script id="fin-data" type="application/json">{{ fin_new|tojson }}</script>
+    <script>
+    (function(){
+      var box=document.getElementById('pk-rows');
+      var TODAY={{ today|tojson }};
+      var DATA=JSON.parse(document.getElementById('fin-data').textContent||'{}');
+      function el(tag,cls){var e=document.createElement(tag);if(cls)e.className=cls;return e;}
+      function persons(){
+        var out=[];
+        Array.prototype.forEach.call(box.querySelectorAll('.pr'),function(r){
+          var ad=r.querySelector('[name=pk_ad]').value.trim(),sc=r.querySelector('[name=pk_sicil]').value.trim();
+          if(sc)out.push({ad:ad,sc:sc});
+        });
+        return out;
+      }
+      function fillSelect(sel){
+        var cur=sel.dataset.v||sel.value;sel.innerHTML='';
+        var ps=persons();
+        if(!ps.length){var o0=el('option');o0.value='';o0.textContent='(önce kişiye sicil yaz)';sel.appendChild(o0);return;}
+        ps.forEach(function(p){var o=el('option');o.value=p.sc;o.textContent=(p.ad||'(adsız)')+' — '+p.sc;if(p.sc===cur)o.selected=true;sel.appendChild(o);});
+        sel.dataset.v=sel.value;
+      }
+      function refresh(){Array.prototype.forEach.call(document.querySelectorAll('select.kisi'),function(s){s.dataset.v=s.value||s.dataset.v;fillSelect(s);});}
+      box.addEventListener('input',refresh);box.addEventListener('click',function(){setTimeout(refresh,0);});
+      document.getElementById('pk-add').addEventListener('click',function(){setTimeout(refresh,0);});
+      function field(name,ph,val,cls,mode){var i=el('input',cls);i.type='text';i.name=name;i.placeholder=ph;i.value=val||'';if(mode)i.inputMode=mode;return i;}
+      function addRow(pre,d){
+        d=d||{};
+        var host=document.getElementById('fr-'+pre),row=el('div','fr fr-'+pre);
+        var sel=el('select','kisi');sel.name=pre+'_kisi';sel.dataset.v=d.kisi||'';fillSelect(sel);
+        row.appendChild(sel);
+        row.appendChild(field(pre+'_tarih','Tarih',d.tarih||TODAY));
+        if(pre==='bk'){var t=field('bk_tur','Borç türü',d.tur||'Kaçak inşaat cezası');t.setAttribute('list','dl-bturu');row.appendChild(t);}
+        else if(pre==='od'){row.appendChild(field('od_makbuz','Makbuz no',d.makbuz));}
+        else{
+          var ts=el('select');ts.name='ip_tur';
+          ['KISMİ İPTAL','TAM İPTAL'].forEach(function(x){var o=el('option');o.value=x;o.textContent=x;if((d.tur||'KISMİ İPTAL')===x)o.selected=true;ts.appendChild(o);});
+          row.appendChild(ts);
+        }
+        row.appendChild(field(pre+'_ack','Açıklama / karar no',d.ack));
+        var tut=field(pre+'_tutar',pre==='ip'?'Tutar ₺ (tamda boş = tüm borç)':'Tutar ₺',d.tutar,'','decimal');row.appendChild(tut);
+        var b=el('button','sec');b.type='button';b.textContent='✕';b.setAttribute('aria-label','Satırı sil');b.addEventListener('click',function(){row.remove();});
+        row.appendChild(b);host.appendChild(row);
+      }
+      Array.prototype.forEach.call(document.querySelectorAll('.fin-add'),function(b){b.addEventListener('click',function(){addRow(b.dataset.pre);});});
+      ['bk','od','ip'].forEach(function(pre){(DATA[pre]||[]).forEach(function(d){addRow(pre,d);});});
+    })();
+    </script>
+  </div>
   {% endif %}
 
   <div class="full">

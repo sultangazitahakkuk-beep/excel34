@@ -29,7 +29,7 @@
   </div>
 </nav>
 {% if request.endpoint != 'index' %}
-<div class="wrap backbar">{% if back is defined and back %}<a class="btn sec" href="{{ back }}">← Geri</a>{% else %}<a class="btn sec" href="{{ back_parent }}" onclick="if(history.length>1&&document.referrer.indexOf(location.host)>-1){history.back();return false;}">← Geri</a>{% endif %}</div>
+<div class="wrap backbar">{% if back is defined and back %}<a class="btn" href="{{ back }}">← Geri</a>{% else %}<a class="btn" href="{{ back_parent }}" onclick="if(history.length>1&&document.referrer.indexOf(location.host)>-1){history.back();return false;}">← Geri</a>{% endif %}</div>
 {% endif %}
 {% endif %}
 <main>
