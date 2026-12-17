@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}
 <div class="bar"><h2>{{ tb.title }} — {% if mode == 'add' %}Yeni kayıt{% else %}Kayıt düzelt <span class="mut" style="font-size:14px">(satır {{ row }})</span>{% endif %}</h2></div>
 <form method="post" class="form">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}">
   <input type="hidden" name="orig" value="{{ orig }}">
   <input type="hidden" name="back_q" value="{{ request.args.get('q','') }}">
   <input type="hidden" name="back" value="{{ back or '' }}">
@@ -11,7 +11,7 @@
   {% if linked and j == ad_col %}
   <input type="hidden" name="c{{ j }}" value="{{ values[j] }}">
   {% else %}
-  <div>
+  <div{% if 'aciklama' in fh or 'adres' in fh %} class="wide"{% endif %}>
     <label for="c{{ j }}">{{ h }}</label>
     {% if 'iptal turu' in fh %}
       {% set cur = values[j]|fold %}
@@ -21,12 +21,10 @@
         <option value="KISMİ İPTAL" {% if cur == 'kismi iptal' %}selected{% endif %}>KISMİ İPTAL</option>
         {% if cur and cur not in ('tam iptal', 'kismi iptal') %}<option selected>{{ values[j] }}</option>{% endif %}
       </select>
-    {% elif 'sicil' in fh and not fin_sheet %}
-      <textarea id="c{{ j }}" name="c{{ j }}" placeholder="Sicil numarası">{{ values[j] }}</textarea>
-    {% elif 'aciklama' in fh or 'adres' in fh or (('adi soyadi' in fh or 'adi soyari' in fh) and not fin_sheet) %}
-      <textarea id="c{{ j }}" name="c{{ j }}">{{ values[j] }}</textarea>
+    {% elif ('sicil' in fh or 'adi soyadi' in fh or 'adi soyari' in fh or 'aciklama' in fh or 'adres' in fh) and ('\n' in values[j] or '\r' in values[j]) %}
+      <textarea id="c{{ j }}" name="c{{ j }}" rows="2">{{ values[j] }}</textarea>
     {% else %}
-      <input type="text" id="c{{ j }}" name="c{{ j }}" value="{{ values[j] }}" {% if linked and j == ceza_col and ceza_auto %}readonly{% endif %} {% if j in tb.suggest %}list="dl{{ j }}" onfocus="this.dataset.v=this.value;this.value=''" onblur="if(!this.value)this.value=this.dataset.v||''"{% endif %}>
+      <input type="text" id="c{{ j }}" name="c{{ j }}" value="{{ values[j] }}" {% if 'tutar' in fh or 'ceza tu' in fh %}data-money="1" inputmode="decimal"{% endif %} {% if linked and j == ceza_col and ceza_auto %}readonly{% endif %} {% if j in tb.suggest %}list="dl{{ j }}" onfocus="this.dataset.v=this.value;this.value=''" onblur="if(!this.value)this.value=this.dataset.v||''"{% endif %}>
     {% endif %}
     {% if linked and j == durum_col %}<div class="mut" style="font-size:12px;margin-top:2px">Borcu sistemde olan dosyalarda kalan borç sıfırlanınca otomatik “TAHSİL” yazılır.</div>{% endif %}
     {% if linked and j == ceza_col %}<div class="mut" style="font-size:12px;margin-top:2px">{% if ceza_auto %}Dosya toplamından otomatik yazılır (borç, iptal ve ödeme dosyanın İncele sayfasından girilir).{% else %}Borç girilince otomatik dosya toplamına eşitlenir; o zamana kadar elle yazabilirsin.{% endif %}</div>{% endif %}
@@ -81,7 +79,7 @@
       {% if kayit and fsum and fsum[tbk] and kayit[tkey] %}
       <div class="tw" style="margin-bottom:8px"><table>
         <tr><th></th>{% for h in fsum[tbk].header %}<th>{{ h }}</th>{% endfor %}</tr>
-        {% for rn, vals in kayit[tkey] %}<tr><td class="act"><a href="{{ url_for('edit', i=fsum[idxk], row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}
+        {% for rn, vals in kayit[tkey] %}<tr><td class="act"><a href="{{ url_for('edit', i=fsum[idxk], row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v|cell(fsum[tbk].header[loop.index0]) }}</td>{% endfor %}</tr>{% endfor %}
       </table></div>
       {% endif %}
       <div class="fin-rows" id="fr-{{ pre }}"></div>
@@ -129,7 +127,7 @@
           row.appendChild(ts);
         }
         row.appendChild(field(pre+'_ack','Açıklama / karar no',d.ack));
-        var tut=field(pre+'_tutar',pre==='ip'?'Tutar ₺ (tamda boş = tüm borç)':'Tutar ₺',d.tutar,'','decimal');row.appendChild(tut);
+        var tut=field(pre+'_tutar',pre==='ip'?'Tutar ₺ (tamda boş = tüm borç)':'Tutar ₺',d.tutar,'','decimal');tut.dataset.money='1';row.appendChild(tut);
         var b=el('button','sec');b.type='button';b.textContent='✕';b.setAttribute('aria-label','Satırı sil');b.addEventListener('click',function(){row.remove();});
         row.appendChild(b);host.appendChild(row);
       }

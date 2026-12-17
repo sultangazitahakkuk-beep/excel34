@@ -1,10 +1,10 @@
 {% extends "base.html" %}{% block body %}
 <div class="bar"><h2>{{ tb.title }} — İptal <span class="mut" style="font-size:14px">{{ tb.header[0] }} {{ sn }}</span></h2></div>
 <div class="dl">
-  {% for h, v in fields %}<div><div class="k">{{ h }}</div><div class="v">{{ v }}</div></div>{% endfor %}
+  {% for h, v in fields %}<div><div class="k">{{ h }}</div><div class="v">{{ v|cell(h) }}</div></div>{% endfor %}
 </div>
 <form method="post" class="person" onsubmit="return confirm('İptal kaydedilsin mi?')">
-  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}">
   <input type="hidden" name="back" value="{{ back or '' }}">
   <p style="margin:0 0 6px"><b>İptal türü</b></p>
   <label class="rad"><input type="radio" name="tur" value="kismi" {% if form.get('tur', 'kismi') != 'tam' %}checked{% endif %}> <b>Kısmi iptal</b> — iptal edilecek tutarı kişi başına yaz; borç o kadar düşer.</label>
