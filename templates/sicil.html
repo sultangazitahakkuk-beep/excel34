@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block body %}
 {% if mode == 'card' %}
 <div class="bar">
-  <h2>Sicil {{ e.sicil }} <span class="mut" style="font-size:14px">{{ e.ad }}</span></h2>
+  <h2>Sicil {{ e.sicil }} <span class="idmeta">{{ e.ad }}</span></h2>
   {% if fin.ib is not none %}<a class="btn" href="{{ url_for('add', i=fin.ib, sicil=e.sicil, ad=e.ad) }}">+ Borç ekle</a>{% endif %}
   {% if fin.io is not none %}<a class="btn sec" href="{{ url_for('add', i=fin.io, sicil=e.sicil, ad=e.ad) }}">+ Ödeme ekle</a>{% endif %}
 </div>
@@ -12,33 +12,45 @@
   <div class="card"><div class="n">Toplam ödeme</div><h3>{{ e.odeme|tl }} ₺</h3></div>
   <div class="card"><div class="n">Kalan</div><h3 style="color:{{ 'var(--err)' if e.kalan > 0 else 'var(--ok)' }}">{{ e.kalan|tl }} ₺</h3></div>
 </div>
-<h3>Kaçak inşaat kayıtları</h3>
-{% for r in recs %}
-<div class="tw" style="margin-bottom:12px"><table>
-  <tr><th></th>{% for h in r.tb.header %}<th>{{ h }}</th>{% endfor %}</tr>
-  {% for rn, vals in r.rows %}<tr><td class="act"><a href="{{ url_for('view', i=r.tb.i, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=r.tb.i, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v|cell(r.tb.header[loop.index0]) }}</td>{% endfor %}</tr>{% endfor %}
-</table></div>
-{% else %}<p class="mut">Bu sicile bağlı kaçak inşaat kaydı bulunamadı.</p>{% endfor %}
-<h3>Borçlar</h3>
-<div class="tw" style="margin-bottom:18px"><table>
-  {% if fin.tb_borc %}<tr><th></th>{% for h in fin.tb_borc.header %}<th>{{ h }}</th>{% endfor %}</tr>
-  {% for rn, vals in e.borclar %}<tr><td class="act"><a href="{{ url_for('view', i=fin.ib, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.ib, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v|cell(fin.tb_borc.header[loop.index0]) }}</td>{% endfor %}</tr>
-  {% else %}<tr><td class="mut">Borç kaydı yok.</td></tr>{% endfor %}{% endif %}
-</table></div>
-{% if e.iptaller and fin.tb_iptal %}
-<h3>İptaller</h3>
-<div class="tw" style="margin-bottom:18px"><table>
-  <tr><th></th>{% for h in fin.tb_iptal.header %}<th>{{ h }}</th>{% endfor %}</tr>
-  {% for rn, vals in e.iptaller %}<tr><td class="act"><a href="{{ url_for('edit', i=fin.ii, row=rn, back=here) }}">Düzelt</a> ·
-    <form method="post" action="{{ url_for('iptal_sil', i=fin.ii, row=rn) }}" style="display:inline" onsubmit="return confirm('Bu iptal geri alınsın mı?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}"><input type="hidden" name="back" value="{{ here }}"><button class="lk">Geri al</button></form></td>{% for v in vals %}<td>{{ v|cell(fin.tb_iptal.header[loop.index0]) }}</td>{% endfor %}</tr>{% endfor %}
-</table></div>
+<div class="secbox sec-dosya">
+  <div class="sech"><span>KAÇAK İNŞAAT KAYITLARI</span><span class="secmeta">{{ recs|length }} sayfa</span></div>
+  {% for r in recs %}
+  <div class="tw"><table>
+    <tr><th></th>{% for h in r.tb.header %}<th>{{ h }}</th>{% endfor %}</tr>
+    {% for rn, vals in r.rows %}<tr><td class="act"><a href="{{ url_for('view', i=r.tb.i, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=r.tb.i, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}{% set cls = r.tb.header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(r.tb.header[loop.index0]) }}</td>{% endfor %}</tr>{% endfor %}
+  </table></div>
+  {% else %}<div class="secempty">Bu sicile bağlı kaçak inşaat kaydı bulunamadı.</div>{% endfor %}
+</div>
+{% if fin.tb_borc %}
+<div class="secbox sec-borc">
+  <div class="sech"><span>BORÇLAR</span><span class="secmeta">{{ e.borclar|length }} kayıt · {{ e.borc|tl }} ₺</span></div>
+  <div class="tw"><table>
+    <tr><th></th>{% for h in fin.tb_borc.header %}<th>{{ h }}</th>{% endfor %}</tr>
+    {% for rn, vals in e.borclar %}<tr><td class="act"><a href="{{ url_for('view', i=fin.ib, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.ib, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}{% set cls = fin.tb_borc.header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(fin.tb_borc.header[loop.index0]) }}</td>{% endfor %}</tr>
+    {% else %}<tr><td colspan="{{ fin.tb_borc.header|length + 1 }}" class="mut">Borç kaydı yok.</td></tr>{% endfor %}
+  </table></div>
+</div>
 {% endif %}
-<h3>Ödemeler</h3>
-<div class="tw" style="margin-bottom:18px"><table>
-  {% if fin.tb_odeme %}<tr><th></th>{% for h in fin.tb_odeme.header %}<th>{{ h }}</th>{% endfor %}</tr>
-  {% for rn, vals in e.odemeler %}<tr><td class="act"><a href="{{ url_for('view', i=fin.io, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.io, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v|cell(fin.tb_odeme.header[loop.index0]) }}</td>{% endfor %}</tr>
-  {% else %}<tr><td class="mut">Ödeme kaydı yok.</td></tr>{% endfor %}{% endif %}
-</table></div>
+{% if e.iptaller and fin.tb_iptal %}
+<div class="secbox sec-iptal">
+  <div class="sech"><span>İPTALLER</span><span class="secmeta">{{ e.iptaller|length }} kayıt · {{ e.iptal|tl }} ₺</span></div>
+  <div class="tw"><table>
+    <tr><th></th>{% for h in fin.tb_iptal.header %}<th>{{ h }}</th>{% endfor %}</tr>
+    {% for rn, vals in e.iptaller %}<tr><td class="act"><a href="{{ url_for('edit', i=fin.ii, row=rn, back=here) }}">Düzelt</a> ·
+      <form method="post" action="{{ url_for('iptal_sil', i=fin.ii, row=rn) }}" style="display:inline" onsubmit="return confirm('Bu iptal geri alınsın mı?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}"><input type="hidden" name="back" value="{{ here }}"><button class="lk">Geri al</button></form></td>{% for v in vals %}{% set cls = fin.tb_iptal.header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(fin.tb_iptal.header[loop.index0]) }}</td>{% endfor %}</tr>{% endfor %}
+  </table></div>
+</div>
+{% endif %}
+{% if fin.tb_odeme %}
+<div class="secbox sec-odeme">
+  <div class="sech"><span>ÖDEMELER</span><span class="secmeta">{{ e.odemeler|length }} kayıt · {{ e.odeme|tl }} ₺</span></div>
+  <div class="tw"><table>
+    <tr><th></th>{% for h in fin.tb_odeme.header %}<th>{{ h }}</th>{% endfor %}</tr>
+    {% for rn, vals in e.odemeler %}<tr><td class="act"><a href="{{ url_for('view', i=fin.io, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.io, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}{% set cls = fin.tb_odeme.header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(fin.tb_odeme.header[loop.index0]) }}</td>{% endfor %}</tr>
+    {% else %}<tr><td colspan="{{ fin.tb_odeme.header|length + 1 }}" class="mut">Ödeme kaydı yok.</td></tr>{% endfor %}
+  </table></div>
+</div>
+{% endif %}
 {% else %}
 <div class="bar"><h2>Sicil sorgula{% if q %}: “{{ q }}”{% endif %}</h2></div>
 <form action="{{ url_for('sicil') }}" method="get" class="bar"><input type="search" name="s" value="{{ q }}" placeholder="Sicil, isim, TC veya vergi no" style="flex:1"><button>Sorgula</button></form>

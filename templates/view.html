@@ -26,9 +26,9 @@
 <div class="person">
   <div class="bar" style="margin-bottom:8px">
     <h3 style="margin:0;flex:1">{{ p.ad or '(adsız)' }}
-      <span class="mut" style="font-size:14px">
-        {% if p.sicil %}Sicil <a href="{{ url_for('sicil', s=p.sicil) }}">{{ p.sicil }}</a>{% else %}Sicil girilmemiş{% endif %}
-        {% if p.tc %} · TC {{ p.tc }}{% endif %}{% if p.vergi %} · Vergi no {{ p.vergi }}{% endif %}</span></h3>
+      <span class="idmeta">
+        {% if p.sicil %}Sicil: <a href="{{ url_for('sicil', s=p.sicil) }}">{{ p.sicil }}</a>{% else %}Sicil girilmemiş{% endif %}
+        {% if p.tc %} · TC: <b>{{ p.tc }}</b>{% endif %}{% if p.vergi %} · Vergi no: <b>{{ p.vergi }}</b>{% endif %}</span></h3>
     {% if p.sicil and fin %}
       {% if fin.ib is not none %}<a class="btn sec" href="{{ url_for('add', i=fin.ib, sicil=p.sicil, ad=p.ad, back=here) }}">+ Borç</a>{% endif %}
       {% if fin.io is not none %}<a class="btn sec" href="{{ url_for('add', i=fin.io, sicil=p.sicil, ad=p.ad, back=here) }}">+ Ödeme</a>{% endif %}
@@ -41,26 +41,32 @@
     <div class="card"><div class="n">Toplam ödeme</div><h3>{{ p.e.odeme|tl }} ₺</h3></div>
     <div class="card"><div class="n">Kalan</div><h3 style="color:{{ 'var(--err)' if p.e.kalan > 0 else 'var(--ok)' }}">{{ p.e.kalan|tl }} ₺</h3></div>
   </div>
-  <p class="mut" style="margin:0 0 4px">Borçlar</p>
-  <div class="tw" style="margin-bottom:10px"><table>
-    <tr><th></th>{% for h in fin.tb_borc.header %}<th>{{ h }}</th>{% endfor %}</tr>
-    {% for rn, vals in p.e.borclar %}<tr><td class="act"><a href="{{ url_for('view', i=fin.ib, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.ib, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v|cell(fin.tb_borc.header[loop.index0]) }}</td>{% endfor %}</tr>
-    {% else %}<tr><td class="mut">Borç kaydı yok.</td></tr>{% endfor %}
-  </table></div>
+  <div class="secbox sec-borc">
+    <div class="sech"><span>BORÇLAR</span><span class="secmeta">{{ p.e.borclar|length }} kayıt · {{ p.e.borc|tl }} ₺</span></div>
+    <div class="tw"><table>
+      <tr><th></th>{% for h in fin.tb_borc.header %}<th>{{ h }}</th>{% endfor %}</tr>
+      {% for rn, vals in p.e.borclar %}<tr><td class="act"><a href="{{ url_for('view', i=fin.ib, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.ib, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}{% set cls = fin.tb_borc.header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(fin.tb_borc.header[loop.index0]) }}</td>{% endfor %}</tr>
+      {% else %}<tr><td colspan="{{ fin.tb_borc.header|length + 1 }}" class="mut">Borç kaydı yok.</td></tr>{% endfor %}
+    </table></div>
+  </div>
   {% if p.e.iptaller and fin.tb_iptal %}
-  <p class="mut" style="margin:0 0 4px">İptaller</p>
-  <div class="tw" style="margin-bottom:10px"><table>
-    <tr><th></th>{% for h in fin.tb_iptal.header %}<th>{{ h }}</th>{% endfor %}</tr>
-    {% for rn, vals in p.e.iptaller %}<tr><td class="act"><a href="{{ url_for('edit', i=fin.ii, row=rn, back=here) }}">Düzelt</a> ·
-      <form method="post" action="{{ url_for('iptal_sil', i=fin.ii, row=rn) }}" style="display:inline" onsubmit="return confirm('Bu iptal geri alınsın mı?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}"><input type="hidden" name="back" value="{{ here }}"><button class="lk">Geri al</button></form></td>{% for v in vals %}<td>{{ v|cell(fin.tb_iptal.header[loop.index0]) }}</td>{% endfor %}</tr>{% endfor %}
-  </table></div>
+  <div class="secbox sec-iptal">
+    <div class="sech"><span>İPTALLER</span><span class="secmeta">{{ p.e.iptaller|length }} kayıt · {{ p.e.iptal|tl }} ₺</span></div>
+    <div class="tw"><table>
+      <tr><th></th>{% for h in fin.tb_iptal.header %}<th>{{ h }}</th>{% endfor %}</tr>
+      {% for rn, vals in p.e.iptaller %}<tr><td class="act"><a href="{{ url_for('edit', i=fin.ii, row=rn, back=here) }}">Düzelt</a> ·
+        <form method="post" action="{{ url_for('iptal_sil', i=fin.ii, row=rn) }}" style="display:inline" onsubmit="return confirm('Bu iptal geri alınsın mı?')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}"><input type="hidden" name="back" value="{{ here }}"><button class="lk">Geri al</button></form></td>{% for v in vals %}{% set cls = fin.tb_iptal.header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(fin.tb_iptal.header[loop.index0]) }}</td>{% endfor %}</tr>{% endfor %}
+    </table></div>
+  </div>
   {% endif %}
-  <p class="mut" style="margin:0 0 4px">Ödemeler</p>
-  <div class="tw"><table>
-    <tr><th></th>{% for h in fin.tb_odeme.header %}<th>{{ h }}</th>{% endfor %}</tr>
-    {% for rn, vals in p.e.odemeler %}<tr><td class="act"><a href="{{ url_for('view', i=fin.io, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.io, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v|cell(fin.tb_odeme.header[loop.index0]) }}</td>{% endfor %}</tr>
-    {% else %}<tr><td class="mut">Ödeme kaydı yok.</td></tr>{% endfor %}
-  </table></div>
+  <div class="secbox sec-odeme">
+    <div class="sech"><span>ÖDEMELER</span><span class="secmeta">{{ p.e.odemeler|length }} kayıt · {{ p.e.odeme|tl }} ₺</span></div>
+    <div class="tw"><table>
+      <tr><th></th>{% for h in fin.tb_odeme.header %}<th>{{ h }}</th>{% endfor %}</tr>
+      {% for rn, vals in p.e.odemeler %}<tr><td class="act"><a href="{{ url_for('view', i=fin.io, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.io, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}{% set cls = fin.tb_odeme.header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(fin.tb_odeme.header[loop.index0]) }}</td>{% endfor %}</tr>
+      {% else %}<tr><td colspan="{{ fin.tb_odeme.header|length + 1 }}" class="mut">Ödeme kaydı yok.</td></tr>{% endfor %}
+    </table></div>
+  </div>
   {% elif p.sicil %}<p class="mut">Bu sicile ait borç veya ödeme kaydı yok.</p>
   {% else %}<p class="mut">Borç ve ödeme sicil üzerinden takip edilir; Düzelt'ten sicil ekleyebilirsin.</p>{% endif %}
 </div>

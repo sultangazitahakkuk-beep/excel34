@@ -73,17 +73,19 @@
   <div class="ppl fin-sec">
     <div class="ppl-h"><b>Borç, ödeme ve iptal</b> <span class="mut">— yeni kayıtları buradan gir; geçmiş kayıtlar altta listelenir. Kişi, yukarıdaki kişilerden seçilir (sicili yazılı olmalı). Gerekirse BORÇLAR / ÖDEMELER / İPTALLER sayfalarından da takip edilir.</span></div>
     {% if tot %}<div class="totline">Toplam borç <b>{{ tot.borc|tl }} ₺</b>{% if tot.iptal > 0 %} · İptal edilen <b>{{ tot.iptal|tl }} ₺</b>{% endif %} · Ödenen <b>{{ tot.odeme|tl }} ₺</b> · Kalan <b style="color:{{ 'var(--err)' if tot.kalan > 0 else 'var(--ok)' }}">{{ tot.kalan|tl }} ₺</b></div>{% endif %}
-    {% for pre, title, one, tkey, tbk, idxk in [('bk','Borçlar','Borç','borc','tb_borc','ib'),('od','Ödemeler','Ödeme','odeme','tb_odeme','io'),('ip','İptaller','İptal','iptal','tb_iptal','ii')] %}
-    <div class="finblock">
-      <h4>{{ title }}</h4>
-      {% if kayit and fsum and fsum[tbk] and kayit[tkey] %}
-      <div class="tw" style="margin-bottom:8px"><table>
-        <tr><th></th>{% for h in fsum[tbk].header %}<th>{{ h }}</th>{% endfor %}</tr>
-        {% for rn, vals in kayit[tkey] %}<tr><td class="act"><a href="{{ url_for('edit', i=fsum[idxk], row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}<td>{{ v|cell(fsum[tbk].header[loop.index0]) }}</td>{% endfor %}</tr>{% endfor %}
-      </table></div>
-      {% endif %}
-      <div class="fin-rows" id="fr-{{ pre }}"></div>
-      <button type="button" class="sec fin-add" data-pre="{{ pre }}">+ {{ one }} ekle</button>
+    {% for pre, title, one, tkey, tbk, idxk in [('bk','BORÇLAR','Borç','borc','tb_borc','ib'),('ip','İPTALLER','İptal','iptal','tb_iptal','ii'),('od','ÖDEMELER','Ödeme','odeme','tb_odeme','io')] %}
+    <div class="finblock secbox sec-{{ tkey }}">
+      <div class="sech"><span>{{ title }}</span>{% if kayit and kayit[tkey] %}<span class="secmeta">{{ kayit[tkey]|length }} kayıt</span>{% endif %}</div>
+      <div class="finbody">
+        {% if kayit and fsum and fsum[tbk] and kayit[tkey] %}
+        <div class="tw" style="margin-bottom:10px"><table>
+          <tr><th></th>{% for h in fsum[tbk].header %}<th>{{ h }}</th>{% endfor %}</tr>
+          {% for rn, vals in kayit[tkey] %}<tr><td class="act"><a href="{{ url_for('edit', i=fsum[idxk], row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}{% set cls = fsum[tbk].header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(fsum[tbk].header[loop.index0]) }}</td>{% endfor %}</tr>{% endfor %}
+        </table></div>
+        {% endif %}
+        <div class="fin-rows" id="fr-{{ pre }}"></div>
+        <button type="button" class="sec fin-add" data-pre="{{ pre }}">+ {{ one }} ekle</button>
+      </div>
     </div>
     {% endfor %}
     <datalist id="dl-bturu"><option value="Kaçak inşaat cezası"><option value="İdari para cezası"><option value="Emlak vergisi"><option value="Ecrimisil / kira bedeli"><option value="Otopark"><option value="GOP ödemesi"></datalist>

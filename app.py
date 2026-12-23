@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v19.3"
+APP_VERSION = "v19.5"
 
 
 def load_users():
@@ -213,6 +213,19 @@ def cell_fmt(v, header=""):
 
 
 app.jinja_env.filters["cell"] = cell_fmt
+
+
+def col_cls(header=""):
+    """SİCİL, ADI SOYADI ve TUTAR sütunlarını tabloda koyu/belirgin yapmak için CSS sınıfı döner."""
+    f = sheets.fold(header).strip()
+    if _AMOUNT_H.search(f):
+        return "col-amt"
+    if "sicil" in f or ("adi" in f and ("soyad" in f or "soyar" in f)):
+        return "col-key"
+    return ""
+
+
+app.jinja_env.filters["col_cls"] = col_cls
 
 
 def _ptext(ps):
@@ -672,6 +685,17 @@ def read_form(n):
     return [request.form.get(f"c{j}", "").strip() for j in range(n)]
 
 
+def _is_people_sheet(title):
+    return sheets.fold(title.strip()) == sheets.fold(sheets.PEOPLE_TITLE)
+
+
+def _kaynak_default():
+    for t in sheets.titles():
+        if sheets.is_linked(t):
+            return t
+    return "KAÇAK İNŞAAT"
+
+
 @app.route("/sheet/<int:i>/add", methods=["GET", "POST"])
 @login_required
 def add(i):
@@ -684,6 +708,8 @@ def add(i):
     n = len(tb["header"])
     linked = sheets.is_linked(tb["title"])
     fin = finance.is_finance(tb["title"])
+    is_people = _is_people_sheet(tb["title"])
+    kaynak_j = sheets.col_find(tb["header"], "kaynak") if is_people else None
     people, people_ui = [], []
     fin_new = _NO_FIN
     back = safe_back(request.values.get("back"))
@@ -694,9 +720,12 @@ def add(i):
         fin_new = _fin_entries() if linked else _NO_FIN
         if linked:
             values = apply_names(tb, values, people)
+        has_other = any(v for j, v in enumerate(values) if j != kaynak_j) if kaynak_j is not None else any(values)
+        if kaynak_j is not None and has_other and not values[kaynak_j]:
+            values[kaynak_j] = _kaynak_default()
         sn = values[0].strip()
         err = None
-        if not any(values):
+        if not has_other:
             err = "Boş kayıt eklenemez."
         elif linked and not _ad_ok(tb, values):
             err = "En az bir kişi (ad soyad) girmelisin."
@@ -722,7 +751,7 @@ def add(i):
             if linked and fin_rows and any(fin_rows.values()):
                 nf = save_fin_entries(fin_rows, sn)
                 detail += f" | BORÇ/ÖDEME/İPTAL: {nf} satır"
-            if fin or linked:
+            if fin or linked or is_people:
                 sync_durum()
             sheets.log(session["user"], "EKLE", tb["title"], row, detail)
             flash(f"✅ Kayıt yapılmıştır (satır {row}).", "ok")
@@ -737,6 +766,8 @@ def add(i):
     else:
         values = [""] * n
         values[0] = sheets.next_number(tb)
+        if kaynak_j is not None and not values[kaynak_j]:
+            values[kaynak_j] = _kaynak_default()
         if linked:
             people_ui = [("", "", "", "")]
         if fin:
@@ -915,12 +946,16 @@ def edit(i, row):
     n = len(tb["header"])
     linked = sheets.is_linked(tb["title"])
     fin = finance.is_finance(tb["title"])
+    is_people = _is_people_sheet(tb["title"])
+    kaynak_j = sheets.col_find(tb["header"], "kaynak") if is_people else None
     old_sn = cur[1][0].strip()
     old_people = people_of(tb, old_sn) if linked else []
     back = safe_back(request.values.get("back"))
     fin_new = _NO_FIN
     if request.method == "POST":
         values = read_form(n)
+        if kaynak_j is not None and not values[kaynak_j]:
+            values[kaynak_j] = _kaynak_default()
         people = _people_rows() if linked else []
         fin_new = _fin_entries() if linked else _NO_FIN
         if linked:
@@ -964,7 +999,7 @@ def edit(i, row):
             if fin_rows and any(fin_rows.values()):
                 nf = save_fin_entries(fin_rows, new_sn)
                 changes.append(f"Borç/ödeme/iptal: {nf} satır eklendi")
-        if fin or linked:
+        if fin or linked or is_people:
             sync_durum()
         if changes:
             sheets.log(session["user"], "DÜZELT", tb["title"], row, " ; ".join(changes))

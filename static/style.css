@@ -203,3 +203,68 @@ a.mcell{display:flex;align-items:center;justify-content:center;text-align:center
   .mtable > a.mcell{border-right:0;border-bottom:1px solid var(--ink)}
   .form .wide{grid-column:auto}
 }
+
+
+/* ===== v19.4: Borçlar / İptaller / Ödemeler belirgin renkli bölümler ve koyu, okunaklı tablolar ===== */
+:root{
+  --line-strong:#bcc7d6;
+  --th-bg:#e8eef5;
+  --zebra:#f7f9fc;
+  --hover:#edf4fc;
+  --borc:#b3261e; --borc-bg:#fdecec; --borc-ink:#7f1813;
+  --iptal:#b45309; --iptal-bg:#fff4df; --iptal-ink:#7c3804;
+  --odeme:#157347; --odeme-bg:#e6f6ee; --odeme-ink:#0f5132;
+  --dosya:#1b5fa8; --dosya-bg:#e8f1fb; --dosya-ink:#123f73;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --line-strong:#3a4654;
+    --th-bg:#242d38;
+    --zebra:#1f2630;
+    --hover:#273241;
+    --borc:#ef6c65; --borc-bg:#381c1c; --borc-ink:#ffb4af;
+    --iptal:#f59e0b; --iptal-bg:#382a14; --iptal-ink:#fcd38d;
+    --odeme:#3dd68c; --odeme-bg:#143325; --odeme-ink:#8ee8bc;
+    --dosya:#60a5fa; --dosya-bg:#182b44; --dosya-ink:#bfdbfe;
+  }
+}
+
+/* Tablo başlıkları ve satırları: koyu, net, birbirine karışmaz */
+.tw{border:1.5px solid var(--line-strong)}
+th{background:var(--th-bg);color:var(--ink);font-weight:800;font-size:15px;letter-spacing:.2px;border-bottom:2px solid var(--line-strong)}
+td{color:var(--ink);border-bottom:1px solid var(--line-strong)}
+tbody tr:nth-child(even) td, table tr:nth-child(even) td{background:var(--zebra)}
+table tr:hover td{background:var(--hover)}
+td.col-key{font-weight:700;color:var(--ink)}
+td.col-amt{font-weight:800;color:var(--ink);white-space:nowrap}
+
+/* Kişi kartı ve bilgi etiketleri daha koyu ve belirgin */
+.person{border:1.5px solid var(--line-strong);padding:18px;margin-bottom:22px}
+.idmeta{font-size:16px;font-weight:600;color:var(--ink);margin-left:8px}
+.dl{border:1.5px solid var(--line-strong)}
+.dl .k{color:var(--ink);font-weight:700;font-size:13px;opacity:.78;text-transform:uppercase;letter-spacing:.2px}
+.dl .v{font-weight:600;color:var(--ink)}
+
+/* Borçlar / İptaller / Ödemeler / Dosyalar kutuları: renk şeridi + kalın başlık */
+.secbox{margin:18px 0 22px;border:1.5px solid var(--line-strong);border-left-width:6px;border-radius:12px;overflow:hidden;background:var(--card)}
+.secbox .sech{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 16px;font-size:18px;font-weight:800;letter-spacing:.3px;border-bottom:2px solid var(--line-strong)}
+.secbox .secmeta{font-size:15px;font-weight:700}
+.secbox .tw{border:0;border-radius:0;margin:0}
+.secbox .secempty{padding:12px 16px;color:var(--mut);font-weight:500}
+.secbox .finbody{padding:12px 14px}
+.secbox .finbody .tw{border:1px solid var(--line-strong);border-radius:8px}
+
+.sec-borc{border-left-color:var(--borc)}
+.sec-borc .sech{background:var(--borc-bg);color:var(--borc-ink);border-bottom-color:var(--borc)}
+.sec-borc td.col-amt{color:var(--borc-ink)}
+
+.sec-iptal{border-left-color:var(--iptal)}
+.sec-iptal .sech{background:var(--iptal-bg);color:var(--iptal-ink);border-bottom-color:var(--iptal)}
+.sec-iptal td.col-amt{color:var(--iptal-ink)}
+
+.sec-odeme{border-left-color:var(--odeme)}
+.sec-odeme .sech{background:var(--odeme-bg);color:var(--odeme-ink);border-bottom-color:var(--odeme)}
+.sec-odeme td.col-amt{color:var(--odeme-ink)}
+
+.sec-dosya{border-left-color:var(--dosya)}
+.sec-dosya .sech{background:var(--dosya-bg);color:var(--dosya-ink);border-bottom-color:var(--dosya)}
