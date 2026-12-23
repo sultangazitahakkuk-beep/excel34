@@ -72,7 +72,7 @@ def is_transient(e):
     return getattr(resp, "status_code", 0) in (429, 500, 502, 503, 504)
 
 
-def _retry(fn, tries=3):
+def _retry(fn, tries=1):
     delay = 0.6
     for k in range(tries):
         try:
@@ -91,7 +91,7 @@ def book():
         creds = Credentials.from_service_account_info(info, scopes=SCOPES)
         client = gspread.authorize(creds)
         try:
-            client.set_timeout((10, 45))  # bağlanma, okuma (sn): takılan istek siteyi dondurmasın
+            client.set_timeout((5, 15))  # bağlanma, okuma (sn): takılan istek siteyi dondurmasın
         except Exception:
             pass
         _book = client.open_by_key(os.environ["SHEET_ID"])
