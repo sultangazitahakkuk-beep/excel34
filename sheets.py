@@ -218,6 +218,7 @@ def refresh_all(force=False):
         vrs = res.get("valueRanges", [])
         new = {i: _build_table(i, ws, (vrs[i].get("values", []) if i < len(vrs) else []))
                for i, ws in enumerate(wl)}
+        _migrate_finance_headers_from_tables(wl, new)
         with _lock:
             if _gen[0] != gen0:
                 return False
@@ -274,6 +275,8 @@ def get_table(i, fresh=False):
                     return c
         except Exception as e:
             print(f"[SHEETS] get_table({i}) refresh_all hata: {type(e).__name__}: {e}", flush=True)
+            if is_transient(e):
+                raise
     return _fetch_one(i, wl[i])
 
 
@@ -519,46 +522,51 @@ DEFAULT_DURUM = ["TAHSİL", "İPTAL"]
 DEFAULT_BORC_TURU = ["Kaçak inşaat cezası", "İdari para cezası", "Emlak vergisi",
                      "Ecrimisil / kira bedeli", "Otopark", "GOP ödemesi"]
 _ensured = {"done": False}
+_hdr_migrated = {"done": False}
 
 
 def _ensure_finance(lst):
-    """BORÇLAR ve ÖDEMELER sayfaları yoksa bir kere oluşturur (hata verirse uygulama bozulmaz)."""
+    """BORÇLAR / ÖDEMELER / İPTALLER sayfaları yoksa bir kere oluşturur; varsa ek Google isteği yapmaz."""
     if _ensured["done"]:
         return lst
     _ensured["done"] = True
     try:
         have = {fold(w.title.strip()) for w in lst}
-        b = book()
-        created = False
-        for t, h in FINANCE_SHEETS.items():
-            if fold(t) not in have:
+        missing = [(t, h) for t, h in FINANCE_SHEETS.items() if fold(t) not in have]
+        if missing:
+            b = book()
+            for t, h in missing:
                 ws = b.add_worksheet(t, rows=2000, cols=len(h))
                 ws.update(values=[h], range_name=f"A1:{col_letter(len(h) - 1)}1")
-                created = True
-        if created:
             lst = _visible(b.worksheets())
-        _migrate_finance_headers(lst)
     except Exception:
         pass
     return lst
 
 
-def _migrate_finance_headers(lst):
-    """Eski BORÇLAR / ÖDEMELER / İPTALLER sayfalarının sonuna TC KİMLİK NO ve VERGİ NO başlıklarını ekler."""
-    for w in lst:
+def _migrate_finance_headers_from_tables(wl, new_tables):
+    """Toplu okunan başlıklardan TC KİMLİK NO / VERGİ NO eksikse ekler (ek okuma isteği yapmaz)."""
+    if _hdr_migrated["done"]:
+        return
+    _hdr_migrated["done"] = True
+    for i, w in enumerate(wl):
         if fold(w.title.strip()) not in FIN_KEYS:
             continue
+        tb = new_tables.get(i)
+        if not tb or not tb["header"]:
+            continue
         try:
-            hdr = w.row_values(1)
+            hdr = tb["header"]
             low = [fold(h) for h in hdr]
             need = []
             if not any(re.search(r"\btc\b|kimlik", f) for f in low):
                 need.append("TC KİMLİK NO")
             if not any("vergi" in f for f in low):
                 need.append("VERGİ NO")
-            if need and hdr:
+            if need:
                 j = len(hdr)
                 w.update(values=[need], range_name=f"{col_letter(j)}1:{col_letter(j + len(need) - 1)}1")
+                tb["header"] = list(hdr) + need
         except Exception:
             pass
 

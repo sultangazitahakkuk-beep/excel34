@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v19.2"
+APP_VERSION = "v19.3"
 
 
 def load_users():
@@ -1076,8 +1076,7 @@ def build_full_workbook():
     wb.remove(wb.active)
     used, counts = set(), []
     sheets._people["t"] = 0  # kişi listesini de güncel oku
-    for i, _t in enumerate(sheets.titles()):
-        sheets.get_table(i, fresh=True)  # önbelleği tazele: rapor güncel veriyle çıksın
+    sheets.refresh_all(force=True)  # tüm sayfaları tek toplu istekle tazele (kota/timeout koruma)
     fin = None
     try:
         fin = finance.summary()
@@ -1374,7 +1373,5 @@ def saglik():
     return "ok", 200
 
 
-try:
-    sheets.warm()  # sunucu başlar başlamaz verileri arka planda yükle
-except Exception:
-    pass
+# Not: import sırasında warm() çalıştırılmaz; böylece Render uyanışı ve /login anında açılır.
+# Arka plan ısıtması /saglik ucu ve TTL yenilemesi üzerinden tek kilitle yapılır.
