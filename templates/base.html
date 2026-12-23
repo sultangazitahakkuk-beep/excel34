@@ -46,7 +46,7 @@
 (function(){
   // çift tıklama: form bir kez gönderilsin, düğmeler kilitlensin
   document.addEventListener('submit',function(e){
-    var f=e.target;if(!f||(f.method||'').toLowerCase()!=='post')return;
+    var f=e.target;if(!f||(f.method||'').toLowerCase()!=='post'||location.pathname==='/login')return;
     if(f.dataset.sent){e.preventDefault();return;}
     f.dataset.sent='1';
     Array.prototype.forEach.call(f.querySelectorAll('button:not([type=button])'),function(b){b.dataset.t=b.textContent;b.disabled=true;if(b.textContent.length>3&&!b.classList.contains('lk'))b.textContent='Kaydediliyor…';});
