@@ -8,29 +8,24 @@
 {% set cur = (request.view_args or {}).get('i') %}
 <header>
   <div class="wrap topbar">
+    <a class="brand" href="{{ url_for('index') }}">🏗️ Takip</a>
     <a class="pill{% if request.endpoint == 'index' %} active{% endif %}" href="{{ url_for('index') }}">🏠 Ana sayfa</a>
     <a class="pill{% if request.endpoint == 'rapor' %} active{% endif %}" href="{{ url_for('rapor') }}">📊 Rapor</a>
     <form class="s" action="{{ url_for('search') }}" method="get">
       <input type="search" name="q" placeholder="Genel arama: tüm sayfalarda ara (ad, sicil, TC, mahalle...)" value="{{ request.args.get('q','') if request.endpoint=='search' else '' }}">
       <button>Ara</button>
     </form>
-    <form class="sp" action="{{ url_for('refresh') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}"><button class="sec" title="Google E-Tablo'dan yeniden oku">⟳</button></form>
-    <form class="sp" action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}"><button class="sec">{{ session['user'] }} · Çıkış</button></form>
+    <form class="sp" action="{{ url_for('refresh') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="sec" title="Google E-Tablo'dan yeniden oku">⟳</button></form>
+    <form class="sp" action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="sec">{{ session['user'] }} · Çıkış</button></form>
   </div>
 </header>
 <nav class="menu">
-  <div class="wrap">
-    <div class="mtable">
-      {% for i, t in nav_main %}
-      <div class="kgrp">
-        <a class="khead{% if cur == i %} active{% endif %}" href="{{ url_for('sheet_view', i=i) }}">{{ t }}</a>
-        <div class="ksub">{% for fi, ft in nav_fin %}<a class="mcell{% if cur == fi %} active{% endif %}" href="{{ url_for('sheet_view', i=fi) }}">{{ ft }}</a>{% endfor %}</div>
-      </div>
-      {% else %}
-      {% for fi, ft in nav_fin %}<a class="mcell{% if cur == fi %} active{% endif %}" href="{{ url_for('sheet_view', i=fi) }}">{{ ft }}</a>{% endfor %}
-      {% endfor %}
-      {% for i, t in nav_other %}<a class="mcell{% if cur == i %} active{% endif %}" href="{{ url_for('sheet_view', i=i) }}">{{ t }}</a>{% endfor %}
+  <div class="wrap mrow">
+    <div class="mgroup">
+      {% for i, t in nav_main %}<a class="pill primary{% if cur == i %} active{% endif %}" href="{{ url_for('sheet_view', i=i) }}">{{ t }}</a>{% endfor %}
+      {% for i, t in nav_fin %}<a class="pill{% if cur == i %} active{% endif %}" href="{{ url_for('sheet_view', i=i) }}">{{ t }}</a>{% endfor %}
     </div>
+    {% for i, t in nav_other %}<a class="pill{% if cur == i %} active{% endif %}" href="{{ url_for('sheet_view', i=i) }}">{{ t }}</a>{% endfor %}
   </div>
 </nav>
 {% if request.endpoint != 'index' %}
@@ -38,32 +33,8 @@
 {% endif %}
 {% endif %}
 <main>
-{% with m = get_flashed_messages(with_categories=true) %}{% if m %}<div id="toasts">{% for c, t in m %}<div class="flash {{ c }}"><span>{{ t }}</span><button type="button" class="x" aria-label="Kapat" onclick="this.parentNode.remove()">✕</button></div>{% endfor %}</div>{% endif %}{% endwith %}
+{% with m = get_flashed_messages(with_categories=true) %}{% for c, t in m %}<div class="flash {{ c }}">{{ t }}</div>{% endfor %}{% endwith %}
 {% block body %}{% endblock %}
 </main>
 <div class="ver">Kaçak İnşaat Takip · sürüm {{ app_version }}{% if elapsed is not none %} · {{ '%.2f'|format(elapsed) }} sn{% endif %}</div>
-<script>
-(function(){
-  // çift tıklama: form bir kez gönderilsin, düğmeler kilitlensin
-  document.addEventListener('submit',function(e){
-    var f=e.target;if(!f||(f.method||'').toLowerCase()!=='post')return;
-    if(f.dataset.sent){e.preventDefault();return;}
-    f.dataset.sent='1';
-    Array.prototype.forEach.call(f.querySelectorAll('button:not([type=button])'),function(b){b.dataset.t=b.textContent;b.disabled=true;if(b.textContent.length>3&&!b.classList.contains('lk'))b.textContent='Kaydediliyor…';});
-    setTimeout(function(){f.dataset.sent='';Array.prototype.forEach.call(f.querySelectorAll('button[data-t]'),function(b){b.disabled=false;b.textContent=b.dataset.t;});},20000);
-  },true);
-  window.addEventListener('pageshow',function(ev){if(ev.persisted){Array.prototype.forEach.call(document.querySelectorAll('form'),function(f){f.dataset.sent='';});Array.prototype.forEach.call(document.querySelectorAll('button[data-t]'),function(b){b.disabled=false;b.textContent=b.dataset.t;});}});
-  // tutar alanları: 1000000 -> 1.000.000 (kutudan çıkınca)
-  function parse(v){v=(v||'').replace(/[^\d.,\-]/g,'');if(!/\d/.test(v))return NaN;
-    if(v.indexOf(',')>-1&&v.indexOf('.')>-1){v=v.lastIndexOf(',')>v.lastIndexOf('.')?v.replace(/\./g,'').replace(',','.'):v.replace(/,/g,'');}
-    else if(v.indexOf(',')>-1){v=v.split(',').length>2?v.replace(/,/g,''):v.replace(',','.');}
-    else if(/^-?\d{1,3}(\.\d{3})+$/.test(v)){v=v.replace(/\./g,'');}
-    return parseFloat(v);}
-  function fmt(n){var neg=n<0;n=Math.abs(n);var p=n.toFixed(2).split('.');var i=p[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (neg?'-':'')+i+(p[1]==='00'?'':','+p[1]);}
-  document.addEventListener('focusout',function(e){var t=e.target;
-    if(t&&t.matches&&t.matches('input[data-money]')&&!t.readOnly&&t.value.trim()){var n=parse(t.value);if(!isNaN(n))t.value=fmt(n);}});
-  // başarılı iletiler birkaç saniye sonra kapanır
-  Array.prototype.forEach.call(document.querySelectorAll('#toasts .flash.ok'),function(el){setTimeout(function(){el.style.opacity='0';setTimeout(function(){el.remove();},600);},8000);});
-})();
-</script>
 </body></html>

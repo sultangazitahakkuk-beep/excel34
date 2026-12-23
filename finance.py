@@ -111,7 +111,7 @@ def dosya_kisiler(tb, sn):
     g = sheets.people_groups()
     by = summary()["by"]
     out = []
-    for _r, a, sc, tc, vg in g.get((sheets.src_key(tb["title"]), str(sn).strip()), []):
+    for _r, a, sc, tc, vg in g.get((fold(tb["title"].strip()), str(sn).strip()), []):
         e = by.get(skey(sc)) if sc else None
         net = max(e["borc"] - e["iptal"], D0) if e else D0
         out.append({"ad": a, "sicil": sc, "tc": tc, "vergi": vg, "e": e, "net": net,
@@ -233,7 +233,7 @@ def linked_records(key):
         if not sheets.is_linked(tb["title"]):
             continue
         c = _cols(tb["header"])
-        sf = sheets.src_key(tb["title"])
+        sf = fold(tb["title"].strip())
         rows = []
         for rn, vals, _f in tb["rows"]:
             main = "sicil" in c and key in [skey(x) for x in split_sicil(vals[c["sicil"]])]
@@ -266,7 +266,7 @@ def compute_updates():
         cz, od = c.get("ceza"), c.get("odeme_durum")
         if cz is None and od is None:
             continue
-        sf = sheets.src_key(tb["title"])
+        sf = fold(tb["title"].strip())
         for rn, vals, _f in tb["rows"]:
             ps = g.get((sf, vals[0].strip()), [])
             ents = [by[k] for k in {skey(p[2]) for p in ps if p[2]} if k in by]
