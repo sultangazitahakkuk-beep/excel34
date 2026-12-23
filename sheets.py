@@ -32,7 +32,19 @@ HEADER_ROW = {
     "k.ins.par.": 2,
     "ecrimsil": 2,
     "arac haciz": 3,
+    "arac haczi": 3,
+    "idari para cezasi": 2,
+    "kabahatler kanunu": 1,
+    "emlak vergisi": 1,
 }
+
+
+def _detect_header_row(values):
+    """Adı listede olmayan sayfalarda başlık satırı: ilk 6 satırdan, en az 2 dolu hücresi olan ilk satır."""
+    for k, r in enumerate(values[:6], start=1):
+        if sum(1 for x in r if str(x).strip()) >= 2:
+            return k
+    return 1
 
 _lock = threading.RLock()
 _book = None
@@ -50,12 +62,39 @@ class Conflict(Exception):
     """Kayıt, siz düzeltirken başkası tarafından değiştirilmiş."""
 
 
+def is_transient(e):
+    """Geçici Google/ağ hataları (tekrar denenebilir)."""
+    name = type(e).__name__
+    if name in ("Timeout", "ReadTimeout", "ConnectTimeout", "ConnectionError", "ChunkedEncodingError",
+                "RemoteDisconnected", "TimeoutError", "SSLError"):
+        return True
+    resp = getattr(e, "response", None)
+    return getattr(resp, "status_code", 0) in (429, 500, 502, 503, 504)
+
+
+def _retry(fn, tries=3):
+    delay = 0.6
+    for k in range(tries):
+        try:
+            return fn()
+        except Exception as e:
+            if not is_transient(e) or k == tries - 1:
+                raise
+            time.sleep(delay)
+            delay *= 2
+
+
 def book():
     global _book
     if _book is None:
         info = json.loads(os.environ["GOOGLE_CREDENTIALS_JSON"])
         creds = Credentials.from_service_account_info(info, scopes=SCOPES)
-        _book = gspread.authorize(creds).open_by_key(os.environ["SHEET_ID"])
+        client = gspread.authorize(creds)
+        try:
+            client.set_timeout((10, 45))  # bağlanma, okuma (sn): takılan istek siteyi dondurmasın
+        except Exception:
+            pass
+        _book = client.open_by_key(os.environ["SHEET_ID"])
     return _book
 
 
@@ -64,12 +103,22 @@ def _visible(wl):
     return [w for w in wl if not w.title.startswith("_") and fold(w.title.strip()) not in HIDDEN_SHEETS]
 
 
+_ws_fetch = threading.Lock()
+
+
 def worksheets():
     with _lock:
-        if not _ws_cache["list"] or time.time() - _ws_cache["t"] > 1800:
-            _ws_cache["list"] = _ensure_finance(_visible(book().worksheets()))
+        if _ws_cache["list"] and time.time() - _ws_cache["t"] <= 1800:
+            return _ws_cache["list"]
+    with _ws_fetch:  # ağ işlemi _lock dışında: diğer istekler kilitlenmesin
+        with _lock:
+            if _ws_cache["list"] and time.time() - _ws_cache["t"] <= 1800:
+                return _ws_cache["list"]
+        lst = _ensure_finance(_visible(_retry(lambda: book().worksheets())))
+        with _lock:
+            _ws_cache["list"] = lst
             _ws_cache["t"] = time.time()
-        return _ws_cache["list"]
+        return lst
 
 
 def titles():
@@ -93,7 +142,7 @@ def _title_range(t):
 
 
 def _build_table(i, ws, values):
-    hr = HEADER_ROW.get(fold(ws.title.strip()), 1)
+    hr = HEADER_ROW.get(fold(ws.title.strip())) or _detect_header_row(values)
     raw = values[hr - 1] if len(values) >= hr else []
     data = values[hr:]
 
@@ -140,7 +189,7 @@ def _build_table(i, ws, values):
 
 
 def _fetch_one(i, ws):
-    table = _build_table(i, ws, ws.get_all_values())
+    table = _build_table(i, ws, _retry(ws.get_all_values))
     with _lock:
         _tables[i] = table
         _ver[0] += 1
@@ -151,7 +200,7 @@ def refresh_all():
     """Tüm sayfaları TEK Google isteğiyle okuyup önbelleğe koyar. Okurken yazma olduysa sonucu atar."""
     gen0 = _gen[0]
     wl = worksheets()
-    res = book().values_batch_get([_title_range(w.title) for w in wl])
+    res = _retry(lambda: book().values_batch_get([_title_range(w.title) for w in wl]))
     vrs = res.get("valueRanges", [])
     new = {i: _build_table(i, ws, (vrs[i].get("values", []) if i < len(vrs) else []))
            for i, ws in enumerate(wl)}
@@ -232,7 +281,7 @@ def match(query, folded_text):
 
 def next_number(tb):
     h = fold(tb["header"][0]).strip(" :.")
-    if h not in ("no", "s.no", "s.n", "sira"):
+    if h not in ("no", "s.no", "s.n", "sn", "sira", "sira no", "sira no."):
         return ""
     nums = []
     for _, r, _f in tb["rows"]:
@@ -344,8 +393,17 @@ HIDDEN_SHEETS = {"siciller"}
 PEOPLE_SHEETS = {"k.insaat."}
 
 
+LINKED_NAMES = {"k.insaat", "kacak insaat"}
+
+
+def src_key(name):
+    """Kaçak inşaat sayfasının eski/yeni adları (K.İNŞAAT., KAÇAK İNŞAAT) aynı anahtara düşer."""
+    f = fold(str(name).strip()).rstrip(". ")
+    return "kacak-insaat" if f in LINKED_NAMES else fold(str(name).strip())
+
+
 def is_linked(title):
-    return fold(title.strip()) in PEOPLE_SHEETS
+    return src_key(title) == "kacak-insaat"
 
 
 def _people_ws(create=False):
@@ -383,7 +441,7 @@ def people_groups():
     g = {}
     for rn, vals, _f in tb["rows"]:
         r = ([str(x).strip() for x in vals] + [""] * 6)[:6]
-        g.setdefault((fold(r[0]), r[1]), []).append((rn, r[2], r[3], r[4], r[5]))
+        g.setdefault((src_key(r[0]), r[1]), []).append((rn, r[2], r[3], r[4], r[5]))
     _pg["t"], _pg["g"] = tb["t"], g
     return g
 
@@ -400,12 +458,12 @@ def save_people(title, old_sn, new_sn, persons):
     ws = _people_ws(create=bool(persons))
     if ws is None:
         return
-    key = (fold(title.strip()), str(old_sn).strip())
+    key = (src_key(title), str(old_sn).strip())
     vals = ws.get_all_values()
     old_rows = []
     for k, r in enumerate(vals[1:], start=2):
         r = (list(r) + [""] * 6)[:6]
-        if (fold(r[0].strip()), r[1].strip()) == key:
+        if (src_key(r[0]), r[1].strip()) == key:
             old_rows.append(k)
     new = [[title.strip(), str(new_sn).strip(), a, _txt(sc), _txt(tc), _txt(vg)]
            for a, sc, tc, vg in persons]

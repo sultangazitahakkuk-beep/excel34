@@ -1,4 +1,4 @@
-import os, io, re, secrets, hmac, time
+import os, io, re, secrets, hmac, time, threading
 from decimal import Decimal
 from datetime import datetime
 from functools import wraps
@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v19"
+APP_VERSION = "v20"
 
 
 def load_users():
@@ -73,6 +73,42 @@ def check_csrf():
             abort(400)
 
 
+_nonces = {}
+_nlock = threading.Lock()
+
+
+def new_nonce():
+    return secrets.token_hex(12)
+
+
+app.jinja_env.globals["nonce"] = new_nonce
+
+
+def claim_nonce():
+    """Aynı formdan ikinci gönderimi (çift tıklama) yakalar. İlk gönderimde True döner."""
+    n = request.form.get("nonce", "")
+    if not n:
+        return True
+    with _nlock:
+        now = time.time()
+        for k in [k for k, t in _nonces.items() if now - t > 3600]:
+            _nonces.pop(k, None)
+        if n in _nonces:
+            return False
+        _nonces[n] = now
+        return True
+
+
+def post_only(f):
+    """Yalnızca POST ile çalışan uçlara GET gelirse (yenileme, geri/ileri, yer imi) hata yerine ana sayfaya al."""
+    @wraps(f)
+    def w(*a, **k):
+        if request.method == "GET":
+            return redirect(url_for("rapor") if request.path.startswith("/rapor") else url_for("index"))
+        return f(*a, **k)
+    return w
+
+
 def login_required(f):
     @wraps(f)
     def w(*a, **k):
@@ -103,6 +139,9 @@ def on_error(e):
     if isinstance(e, HTTPException):
         return e
     app.logger.exception(e)
+    if sheets.is_transient(e):
+        return render_template("error.html", retry=True,
+                               msg="Google E-Tablo'dan veri alınamadı (geçici bir gecikme). Birkaç saniye sonra tekrar dene; kayıt yaptıysan önce listeden kontrol et."), 503
     msg = f"{type(e).__name__}: {str(e)[:300]}" if session.get("user") else "Bir hata oluştu."
     return render_template("error.html", msg=msg), 500
 
@@ -126,7 +165,8 @@ def login():
     return render_template("login.html")
 
 
-@app.route("/logout", methods=["POST"])
+@app.route("/logout", methods=["GET", "POST"])
+@post_only
 def logout():
     session.clear()
     return redirect(url_for("login"))
@@ -143,6 +183,30 @@ def _pline(p):
     if vg:
         t += f" VN:{vg}"
     return t.strip()
+
+
+_AMOUNT_H = re.compile(r"tutar|ceza tu")
+_AMOUNT_V = re.compile(r"-?[\d.,\s]+(tl|₺)?", re.I)
+
+
+def money_fmt(d):
+    q = Decimal(d).quantize(Decimal("0.01"))
+    t = f"{q:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return t[:-3] if t.endswith(",00") else t
+
+
+def cell_fmt(v, header=""):
+    """Tutar sütunlarında 9000 -> 9.000, 1000000,5 -> 1.000.000,50; diğer hücrelere dokunmaz."""
+    v = "" if v is None else str(v)
+    s_ = v.strip()
+    if s_ and _AMOUNT_H.search(sheets.fold(header)) and _AMOUNT_V.fullmatch(s_):
+        d = sheets.to_dec(s_)
+        if d is not None:
+            return money_fmt(d) + (" TL" if re.search(r"tl|₺", s_, re.I) else "")
+    return v
+
+
+app.jinja_env.filters["cell"] = cell_fmt
 
 
 def _ptext(ps):
@@ -172,7 +236,7 @@ def _extra_txt(tb):
     if not sheets.is_linked(tb["title"]):
         return None
     g = sheets.people_groups()
-    k0 = sheets.fold(tb["title"].strip())
+    k0 = sheets.src_key(tb["title"])
     out = {}
     for rn, vals, _f in tb["rows"]:
         sn = vals[0].strip()
@@ -185,7 +249,7 @@ def people_of(tb, sn):
     if not sn:
         return []
     g = sheets.people_groups()
-    return [(a, s, tc, v) for _r, a, s, tc, v in g.get((sheets.fold(tb["title"].strip()), sn), [])]
+    return [(a, s, tc, v) for _r, a, s, tc, v in g.get((sheets.src_key(tb["title"]), sn), [])]
 
 
 def _people_rows():
@@ -431,7 +495,7 @@ def debt_txt(tb, by):
 def _debt_txt(tb, by):
     """Kaçak inşaat satırı -> kişilerin borç / ödeme / kalan özeti (sicil üzerinden)."""
     g = sheets.people_groups()
-    sf = sheets.fold(tb["title"].strip())
+    sf = sheets.src_key(tb["title"])
     out = {}
     for rn, vals, _f in tb["rows"]:
         sn = vals[0].strip()
@@ -500,8 +564,9 @@ def sicil():
     return render_template("sicil.html", mode="list", q=q, cands=cands[:50], fin=fin)
 
 
-@app.route("/yenile", methods=["POST"])
+@app.route("/yenile", methods=["GET", "POST"])
 @login_required
+@post_only
 def refresh():
     sheets.invalidate()
     flash("Veriler Google E-Tablo'dan yeniden okunacak.", "ok")
@@ -548,7 +613,7 @@ def search():
                     sic2d.setdefault(finance.skey(sc), set()).add((sf, sn))
         tbs = [sheets.get_table(i) for i, _t in enumerate(sheets.titles())]
         linked = [tb for tb in tbs if sheets.is_linked(tb["title"])]
-        dosya_keys = {(sheets.fold(tb["title"].strip()), r[1][0].strip())
+        dosya_keys = {(sheets.src_key(tb["title"]), r[1][0].strip())
                       for tb in linked for r in tb["rows"] if r[1][0].strip()}
         direct = {tb["i"]: set() for tb in linked}
         exs = {tb["i"]: extra_txt(tb) for tb in tbs}
@@ -565,7 +630,7 @@ def search():
                 lost = []
                 for r in hits:
                     if sf == "kisiler":
-                        keys = {(sheets.fold(r[1][0].strip()), r[1][1].strip())} & dosya_keys
+                        keys = {(sheets.src_key(r[1][0]), r[1][1].strip())} & dosya_keys
                     else:
                         keys = set()
                         if "sicil" in c:
@@ -583,7 +648,7 @@ def search():
                 other.append({"tb": tb, "rows": hits[:50], "total": len(hits),
                               "extra": None, "debt": None, "kind": "other"})
         for tb in linked:
-            sf = sheets.fold(tb["title"].strip())
+            sf = sheets.src_key(tb["title"])
             rows = [r for r in tb["rows"]
                     if r[0] in direct[tb["i"]] or (sf, r[1][0].strip()) in want]
             if rows:
@@ -600,6 +665,9 @@ def read_form(n):
 @app.route("/sheet/<int:i>/add", methods=["GET", "POST"])
 @login_required
 def add(i):
+    if request.method == "POST" and not claim_nonce():
+        flash("Bu işlem zaten yapıldı (çift tıklama engellendi).", "ok")
+        return redirect(url_for("sheet_view", i=i))
     tb = sheets.get_table(i)
     if not tb:
         abort(404)
@@ -647,7 +715,7 @@ def add(i):
             if fin or linked:
                 sync_durum()
             sheets.log(session["user"], "EKLE", tb["title"], row, detail)
-            flash(f"Kayıt eklendi (satır {row}).", "ok")
+            flash(f"✅ Kayıt yapılmıştır (satır {row}).", "ok")
             if linked:  # yeni dosyayı aç: borç / ödeme / iptal buradan girilir
                 return redirect(url_for("view", i=i, row=row,
                                         back=back or url_for("sheet_view", i=i)))
@@ -720,6 +788,9 @@ def view(i, row):
 @app.route("/sheet/<int:i>/iptal/<int:row>", methods=["GET", "POST"])
 @login_required
 def iptal(i, row):
+    if request.method == "POST" and not claim_nonce():
+        flash("Bu işlem zaten yapıldı (çift tıklama engellendi).", "ok")
+        return redirect(url_for("view", i=i, row=row))
     """Kaçak inşaat dosyası için tam / kısmi iptal: İPTALLER sayfasına sicil bazında satır yazar."""
     tb = sheets.get_table(i)
     if not tb or not sheets.is_linked(tb["title"]):
@@ -791,16 +862,20 @@ def iptal(i, row):
             sheets.log(session["user"], "İPTAL", tb["title"], row,
                        f"{'Tam' if tur == 'tam' else 'Kısmi'} iptal · Dosya {sn} · {finance.tl(toplam)} ₺ · "
                        + "; ".join(f"{k['sicil']} {finance.tl(a)}" for k, a in items))
-            flash(f"{'Tam' if tur == 'tam' else 'Kısmi'} iptal kaydedildi: {finance.tl(toplam)} ₺ "
+            flash(f"✅ Kayıt yapılmıştır — {'tam' if tur == 'tam' else 'kısmi'} iptal: {finance.tl(toplam)} ₺ "
                   f"({len(items)} kişi). CEZA TUTARI ve ÖDEME DURUMU güncellendi.", "ok")
             return redirect(view_url)
     return render_template("iptal.html", tb=tb, row=row, fields=fields, sn=sn, kisiler=kisiler,
                            back=back, today=_today(), form=request.form)
 
 
-@app.route("/sheet/<int:i>/iptal-sil/<int:row>", methods=["POST"])
+@app.route("/sheet/<int:i>/iptal-sil/<int:row>", methods=["GET", "POST"])
 @login_required
+@post_only
 def iptal_sil(i, row):
+    if request.method == "POST" and not claim_nonce():
+        flash("Bu işlem zaten yapıldı (çift tıklama engellendi).", "ok")
+        return redirect(safe_back(request.form.get("back")) or url_for("sheet_view", i=i))
     """Hatalı iptal satırını geri al (yalnızca İPTALLER sayfasında)."""
     tb = sheets.get_table(i)
     if not tb or sheets.fold(tb["title"].strip()) != finance.IPTAL:
@@ -811,13 +886,16 @@ def iptal_sil(i, row):
     sheets.clear_row(i, row)
     sync_durum()
     sheets.log(session["user"], "İPTAL GERİ ALINDI", tb["title"], row, " | ".join(v for v in cur[1] if v))
-    flash("İptal geri alındı; CEZA TUTARI ve ÖDEME DURUMU yeniden hesaplandı.", "ok")
+    flash("✅ İptal geri alındı; CEZA TUTARI ve ÖDEME DURUMU yeniden hesaplandı.", "ok")
     return redirect(safe_back(request.form.get("back")) or url_for("sheet_view", i=i))
 
 
 @app.route("/sheet/<int:i>/edit/<int:row>", methods=["GET", "POST"])
 @login_required
 def edit(i, row):
+    if request.method == "POST" and not claim_nonce():
+        flash("Bu işlem zaten yapıldı (çift tıklama engellendi).", "ok")
+        return redirect(safe_back(request.values.get("back")) or url_for("sheet_view", i=i))
     tb = sheets.get_table(i)
     if not tb:
         abort(404)
@@ -880,7 +958,7 @@ def edit(i, row):
             sync_durum()
         if changes:
             sheets.log(session["user"], "DÜZELT", tb["title"], row, " ; ".join(changes))
-            flash("Kayıt güncellendi.", "ok")
+            flash("✅ Kayıt yapılmıştır (güncellendi).", "ok")
         else:
             flash("Değişiklik yapılmadı.", "ok")
         if back:
@@ -1054,9 +1132,13 @@ def rapor():
                            smtp_ok=mailer.configured(), cron_ok=bool(os.environ.get("CRON_TOKEN")))
 
 
-@app.route("/rapor/odeme-durumu", methods=["POST"])
+@app.route("/rapor/odeme-durumu", methods=["GET", "POST"])
 @login_required
+@post_only
 def odeme_durumu_guncelle():
+    if request.method == "POST" and not claim_nonce():
+        flash("Bu işlem zaten yapıldı (çift tıklama engellendi).", "ok")
+        return redirect(url_for("rapor"))
     n = sync_durum()
     sheets.log(session["user"], "ÖDEME DURUMU", "K.İNŞAAT", "", f"{n} dosya güncellendi")
     flash(f"ÖDEME DURUMU yeniden hesaplandı: {n} dosya güncellendi.", "ok")
@@ -1175,9 +1257,13 @@ def rapor_kalan():
 
 
 # ---------- E-posta: alıcılar, elle gönderim, haftalık otomatik ----------
-@app.route("/rapor/eposta/alici-ekle", methods=["POST"])
+@app.route("/rapor/eposta/alici-ekle", methods=["GET", "POST"])
 @login_required
+@post_only
 def alici_ekle():
+    if request.method == "POST" and not claim_nonce():
+        flash("Bu işlem zaten yapıldı (çift tıklama engellendi).", "ok")
+        return redirect(url_for("rapor"))
     ok, bad = parse_emails(request.form.get("adres", ""))
     added = [e for e in ok if sheets.add_recipient(e, session["user"])]
     if added:
@@ -1191,18 +1277,26 @@ def alici_ekle():
     return redirect(url_for("rapor"))
 
 
-@app.route("/rapor/eposta/alici-sil", methods=["POST"])
+@app.route("/rapor/eposta/alici-sil", methods=["GET", "POST"])
 @login_required
+@post_only
 def alici_sil():
+    if request.method == "POST" and not claim_nonce():
+        flash("Bu işlem zaten yapıldı (çift tıklama engellendi).", "ok")
+        return redirect(url_for("rapor"))
     em = request.form.get("adres", "")
     if sheets.remove_recipient(em):
         flash(f"Alıcı silindi: {em}", "ok")
     return redirect(url_for("rapor"))
 
 
-@app.route("/rapor/eposta/gonder", methods=["POST"])
+@app.route("/rapor/eposta/gonder", methods=["GET", "POST"])
 @login_required
+@post_only
 def eposta_gonder():
+    if request.method == "POST" and not claim_nonce():
+        flash("Bu e-posta zaten gönderildi (çift tıklama engellendi).", "ok")
+        return redirect(url_for("rapor"))
     mod = request.form.get("mod", "manuel")
     if mod == "kayitli":
         to, bad = sheets.get_recipients(), []
@@ -1221,7 +1315,7 @@ def eposta_gonder():
         n = send_report(to, "elle", session["user"])
         sheets.set_state("SON_GONDERIM", f"Elle ({session['user']}) · {n} alıcı · başarılı", session["user"])
         sheets.log(session["user"], "RAPOR E-POSTA", "TÜMÜ", "", ", ".join(to))
-        flash(f"Rapor {n} adrese gönderildi: " + ", ".join(to), "ok")
+        flash(f"✅ Rapor {n} adrese gönderildi: " + ", ".join(to), "ok")
     except Exception as e:
         app.logger.exception(e)
         sheets.set_state("SON_GONDERIM", f"Elle ({session['user']}) · HATA: {type(e).__name__}", session["user"])
