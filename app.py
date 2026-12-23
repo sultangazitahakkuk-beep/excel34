@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v20"
+APP_VERSION = "v19.1"
 
 
 def load_users():
@@ -70,6 +70,9 @@ def _start_timer():
 def check_csrf():
     if request.method == "POST":
         if not hmac.compare_digest(request.form.get("csrf", ""), session.get("csrf", "x")):
+            if request.endpoint == "login":
+                flash("Giriş sayfası eski kalmıştı, yenilendi. Lütfen tekrar giriş yap.", "err")
+                return redirect(url_for("login"))
             abort(400)
 
 
@@ -100,7 +103,7 @@ def claim_nonce():
 
 
 def post_only(f):
-    """Yalnızca POST ile çalışan uçlara GET gelirse (yenileme, geri/ileri, yer imi) hata yerine ana sayfaya al."""
+    """Yalnızca POST ile çalışan uçlara GET gelirse (yenileme, geri/ileri) hata yerine güvenli yönlendirme."""
     @wraps(f)
     def w(*a, **k):
         if request.method == "GET":
@@ -120,7 +123,7 @@ def login_required(f):
 
 @app.context_processor
 def nav():
-    if session.get("user"):
+    if session.get("user") and request.endpoint not in ("login", "static"):
         try:
             titles = sheets.titles()
             by_key = {sheets.fold(t.strip()): (i, t) for i, t in enumerate(titles)}
@@ -140,8 +143,11 @@ def on_error(e):
         return e
     app.logger.exception(e)
     if sheets.is_transient(e):
-        return render_template("error.html", retry=True,
-                               msg="Google E-Tablo'dan veri alınamadı (geçici bir gecikme). Birkaç saniye sonra tekrar dene; kayıt yaptıysan önce listeden kontrol et."), 503
+        return render_template(
+            "error.html",
+            retry=True,
+            msg="Google E-Tablo'dan veri alınamadı (geçici bir gecikme). Birkaç saniye sonra tekrar dene; kayıt yaptıysan önce listeden kontrol et."
+        ), 503
     msg = f"{type(e).__name__}: {str(e)[:300]}" if session.get("user") else "Bir hata oluştu."
     return render_template("error.html", msg=msg), 500
 
@@ -1141,7 +1147,7 @@ def odeme_durumu_guncelle():
         return redirect(url_for("rapor"))
     n = sync_durum()
     sheets.log(session["user"], "ÖDEME DURUMU", "K.İNŞAAT", "", f"{n} dosya güncellendi")
-    flash(f"ÖDEME DURUMU yeniden hesaplandı: {n} dosya güncellendi.", "ok")
+    flash(f"✅ Kayıt yapılmıştır — ÖDEME DURUMU yeniden hesaplandı: {n} dosya güncellendi.", "ok")
     return redirect(url_for("rapor"))
 
 

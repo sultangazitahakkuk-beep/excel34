@@ -11,7 +11,7 @@
   {% if linked and j == ad_col %}
   <input type="hidden" name="c{{ j }}" value="{{ values[j] }}">
   {% else %}
-  <div{% if 'aciklama' in fh or 'adres' in fh %} class="wide"{% endif %}>
+  <div{% if 'aciklama' in fh or 'adres' in fh or (('adi soyadi' in fh or 'adi soyari' in fh) and not (linked and j == ad_col)) or ('sicil' in fh and not fin_sheet) %} class="wide"{% endif %}>
     <label for="c{{ j }}">{{ h }}</label>
     {% if 'iptal turu' in fh %}
       {% set cur = values[j]|fold %}
@@ -22,7 +22,7 @@
         {% if cur and cur not in ('tam iptal', 'kismi iptal') %}<option selected>{{ values[j] }}</option>{% endif %}
       </select>
     {% elif ('sicil' in fh or 'adi soyadi' in fh or 'adi soyari' in fh or 'aciklama' in fh or 'adres' in fh) and ('\n' in values[j] or '\r' in values[j]) %}
-      <textarea id="c{{ j }}" name="c{{ j }}" rows="2">{{ values[j] }}</textarea>
+      <textarea id="c{{ j }}" name="c{{ j }}" rows="1">{{ values[j] }}</textarea>
     {% else %}
       <input type="text" id="c{{ j }}" name="c{{ j }}" value="{{ values[j] }}" {% if 'tutar' in fh or 'ceza tu' in fh %}data-money="1" inputmode="decimal"{% endif %} {% if linked and j == ceza_col and ceza_auto %}readonly{% endif %} {% if j in tb.suggest %}list="dl{{ j }}" onfocus="this.dataset.v=this.value;this.value=''" onblur="if(!this.value)this.value=this.dataset.v||''"{% endif %}>
     {% endif %}

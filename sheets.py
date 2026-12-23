@@ -31,6 +31,7 @@ HEADER_ROW = {
     "emlak ver.": 1,
     "k.ins.par.": 2,
     "ecrimsil": 2,
+    "ecrimisil": 2,
     "arac haciz": 3,
     "arac haczi": 3,
     "idari para cezasi": 2,
@@ -62,6 +63,9 @@ class Conflict(Exception):
     """Kayıt, siz düzeltirken başkası tarafından değiştirilmiş."""
 
 
+_book_lock = threading.Lock()
+
+
 def is_transient(e):
     """Geçici Google/ağ hataları (tekrar denenebilir)."""
     name = type(e).__name__
@@ -72,8 +76,8 @@ def is_transient(e):
     return getattr(resp, "status_code", 0) in (429, 500, 502, 503, 504)
 
 
-def _retry(fn, tries=1):
-    delay = 0.6
+def _retry(fn, tries=2):
+    delay = 0.5
     for k in range(tries):
         try:
             return fn()
@@ -81,20 +85,23 @@ def _retry(fn, tries=1):
             if not is_transient(e) or k == tries - 1:
                 raise
             time.sleep(delay)
-            delay *= 2
+            delay *= 1.5
 
 
 def book():
     global _book
     if _book is None:
-        info = json.loads(os.environ["GOOGLE_CREDENTIALS_JSON"])
-        creds = Credentials.from_service_account_info(info, scopes=SCOPES)
-        client = gspread.authorize(creds)
-        try:
-            client.set_timeout((5, 15))  # bağlanma, okuma (sn): takılan istek siteyi dondurmasın
-        except Exception:
-            pass
-        _book = client.open_by_key(os.environ["SHEET_ID"])
+        with _book_lock:
+            if _book is None:
+                info = json.loads(os.environ["GOOGLE_CREDENTIALS_JSON"])
+                creds = Credentials.from_service_account_info(info, scopes=SCOPES)
+                client = gspread.authorize(creds)
+                try:
+                    # 25 sn okuma sınırı: 2 denemede bile gunicorn'un 120 sn sınırına takılmaz
+                    client.set_timeout((8, 25))
+                except Exception:
+                    pass
+                _book = client.open_by_key(os.environ["SHEET_ID"])
     return _book
 
 
@@ -281,12 +288,20 @@ def match(query, folded_text):
 
 def next_number(tb):
     h = fold(tb["header"][0]).strip(" :.")
-    if h not in ("no", "s.no", "s.n", "sn", "sira", "sira no", "sira no."):
+    if h not in ("no", "s.no", "s. no", "s.n", "sn", "sira", "sira no", "sira numarasi"):
         return ""
     nums = []
     for _, r, _f in tb["rows"]:
+        raw = str(r[0]).strip()
+        if not raw:
+            continue
+        if re.fullmatch(r"\d{1,3}(\.\d{3})+", raw):
+            nums.append(int(raw.replace(".", "")))
+            continue
         try:
-            nums.append(int(float(str(r[0]).replace(",", "."))))
+            val = float(raw.replace(",", "."))
+            if val.is_integer():
+                nums.append(int(val))
         except ValueError:
             pass
     return str(max(nums) + 1) if nums else "1"
