@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v19.1"
+APP_VERSION = "v19.2"
 
 
 def load_users():
@@ -535,15 +535,19 @@ def _hit(q, r, ex):
 @app.route("/")
 @login_required
 def index():
+    t0 = time.time()
     cards = []
     for i, _t in enumerate(sheets.titles()):
         tb = sheets.get_table(i)
         cards.append({"i": i, "title": tb["title"], "count": len(tb["rows"])})
+    t1 = time.time()
     fin = None
     try:
         fin = finance.summary()
     except Exception as e:
         app.logger.exception(e)
+    t2 = time.time()
+    print(f"[INDEX] tablolar={t1 - t0:.2f}sn ozet={t2 - t1:.2f}sn toplam={t2 - t0:.2f}sn", flush=True)
     return render_template("index.html", cards=cards, fin=fin)
 
 

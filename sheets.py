@@ -93,15 +93,11 @@ def book():
     if _book is None:
         with _book_lock:
             if _book is None:
+                t0 = time.time()
                 info = json.loads(os.environ["GOOGLE_CREDENTIALS_JSON"])
                 creds = Credentials.from_service_account_info(info, scopes=SCOPES)
-                client = gspread.authorize(creds)
-                try:
-                    # 25 sn okuma sınırı: 2 denemede bile gunicorn'un 120 sn sınırına takılmaz
-                    client.set_timeout((8, 25))
-                except Exception:
-                    pass
-                _book = client.open_by_key(os.environ["SHEET_ID"])
+                _book = gspread.authorize(creds).open_by_key(os.environ["SHEET_ID"])
+                print(f"[SHEETS] book() acildi: {time.time() - t0:.2f} sn", flush=True)
     return _book
 
 
@@ -121,10 +117,12 @@ def worksheets():
         with _lock:
             if _ws_cache["list"] and time.time() - _ws_cache["t"] <= 1800:
                 return _ws_cache["list"]
+        t0 = time.time()
         lst = _ensure_finance(_visible(_retry(lambda: book().worksheets())))
         with _lock:
             _ws_cache["list"] = lst
             _ws_cache["t"] = time.time()
+        print(f"[SHEETS] worksheets() ({len(lst)} sayfa): {time.time() - t0:.2f} sn", flush=True)
         return lst
 
 
@@ -203,21 +201,31 @@ def _fetch_one(i, ws):
     return table
 
 
-def refresh_all():
-    """Tüm sayfaları TEK Google isteğiyle okuyup önbelleğe koyar. Okurken yazma olduysa sonucu atar."""
-    gen0 = _gen[0]
-    wl = worksheets()
-    res = _retry(lambda: book().values_batch_get([_title_range(w.title) for w in wl]))
-    vrs = res.get("valueRanges", [])
-    new = {i: _build_table(i, ws, (vrs[i].get("values", []) if i < len(vrs) else []))
-           for i, ws in enumerate(wl)}
-    with _lock:
-        if _gen[0] != gen0:
-            return False
-        _tables.clear()
-        _tables.update(new)
-        _ver[0] += 1
-    return True
+_refresh_lock = threading.Lock()
+
+
+def refresh_all(force=False):
+    """Tüm sayfaları TEK Google isteğiyle okuyup önbelleğe koyar. Aynı anda çift okuma yapmaz."""
+    with _refresh_lock:
+        if not force:
+            with _lock:
+                if _tables and all(time.time() - c["t"] <= TTL for c in _tables.values()):
+                    return True
+        t0 = time.time()
+        gen0 = _gen[0]
+        wl = worksheets()
+        res = _retry(lambda: book().values_batch_get([_title_range(w.title) for w in wl]))
+        vrs = res.get("valueRanges", [])
+        new = {i: _build_table(i, ws, (vrs[i].get("values", []) if i < len(vrs) else []))
+               for i, ws in enumerate(wl)}
+        with _lock:
+            if _gen[0] != gen0:
+                return False
+            _tables.clear()
+            _tables.update(new)
+            _ver[0] += 1
+        print(f"[SHEETS] refresh_all ({len(wl)} sayfa): {time.time() - t0:.2f} sn", flush=True)
+        return True
 
 
 def _bg_refresh():
@@ -229,9 +237,9 @@ def _bg_refresh():
 
     def run():
         try:
-            refresh_all()
-        except Exception:
-            pass
+            refresh_all(force=True)
+        except Exception as e:
+            print(f"[SHEETS] bg_refresh hata: {type(e).__name__}: {e}", flush=True)
         finally:
             with _lock:
                 _refreshing["on"] = False
@@ -257,15 +265,15 @@ def get_table(i, fresh=False):
         if time.time() - c["t"] > TTL:
             _bg_refresh()  # eski veriyi hemen ver, yenisini arkada oku
         return c
-    if not fresh and empty:  # soğuk başlangıç: hepsini tek istekte oku
+    if not fresh and empty:  # soğuk başlangıç: tek kilitli toplu okuma (warm ile çakışmaz)
         try:
             if refresh_all():
                 with _lock:
                     c = _tables.get(i)
                 if c is not None:
                     return c
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[SHEETS] get_table({i}) refresh_all hata: {type(e).__name__}: {e}", flush=True)
     return _fetch_one(i, wl[i])
 
 

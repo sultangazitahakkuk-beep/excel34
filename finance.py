@@ -36,24 +36,42 @@ def people_index():
     if _memo["pv"] == v and _memo["pidx"] is not None:
         return _memo["pidx"]
     idx = {}
+    seen = {}
     for i, _t in enumerate(sheets.titles()):
         tb = sheets.get_table(i)
         c = _cols(tb["header"])
         if "sicil" not in c:
             continue
+        ci_sc = c["sicil"]
+        ci_ad = c.get("ad")
+        ci_tc = c.get("tc")
+        ci_vg = c.get("vergi")
         for _rn, vals, _f in tb["rows"]:
-            names = vals[c["ad"]].strip() if "ad" in c else ""
-            tc = vals[c["tc"]].strip() if "tc" in c else ""
-            vg = vals[c["vergi"]].strip() if "vergi" in c else ""
-            for s in split_sicil(vals[c["sicil"]]):
-                e = idx.setdefault(skey(s), {"sicil": s, "names": [], "tc": [], "vergi": []})
-                if tc and tc not in e["tc"]:
+            raw_sc = vals[ci_sc]
+            if not raw_sc or not raw_sc.strip():
+                continue
+            names = vals[ci_ad].strip() if ci_ad is not None else ""
+            tc = vals[ci_tc].strip() if ci_tc is not None else ""
+            vg = vals[ci_vg].strip() if ci_vg is not None else ""
+            for s in split_sicil(raw_sc):
+                k = skey(s)
+                if k not in idx:
+                    idx[k] = {"sicil": s, "names": [], "tc": [], "vergi": []}
+                    seen[k] = (set(), set(), set())
+                e = idx[k]
+                sn, stc, svg = seen[k]
+                if tc and tc not in stc:
+                    stc.add(tc)
                     e["tc"].append(tc)
-                if vg and vg not in e["vergi"]:
+                if vg and vg not in svg:
+                    svg.add(vg)
                     e["vergi"].append(vg)
-                for nm in [x.strip() for x in names.split("\n") if x.strip()]:
-                    if nm not in e["names"]:
-                        e["names"].append(nm)
+                if names:
+                    for nm in names.split("\n"):
+                        nm = nm.strip()
+                        if nm and nm not in sn:
+                            sn.add(nm)
+                            e["names"].append(nm)
     _memo["pv"], _memo["pidx"] = v, idx
     return idx
 
