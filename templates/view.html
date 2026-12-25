@@ -1,11 +1,10 @@
 {% extends "base.html" %}{% block body %}
 <div class="bar">
   <h2>{{ tb.title }} <span class="mut" style="font-size:14px">kayıt (satır {{ row }})</span></h2>
-  {% if linked and fin and fin.ii is not none %}<a class="btn sec" href="{{ url_for('iptal', i=tb.i, row=row, back=back or None) }}">İptal / Kısmi iptal</a>{% endif %}
   <a class="btn" href="{{ url_for('edit', i=tb.i, row=row, back=back or None) }}">Düzelt</a>
 </div>
 <div class="dl">
-  {% for h, v in fields %}<div><div class="k">{{ h }}</div><div class="v">{{ v|cell(h) }}</div></div>{% endfor %}
+  {% for h, v in fields %}{% set fh = h|fold %}<div class="dl-item{% if 'ada' in fh or 'parsel' in fh %} dl-hi{% endif %}"><div class="k">{{ h }}</div><div class="v">{{ v|cell(h) }}</div></div>{% endfor %}
 </div>
 
 {% if linked %}
@@ -32,6 +31,8 @@
     {% if p.sicil and fin %}
       {% if fin.ib is not none %}<a class="btn sec" href="{{ url_for('add', i=fin.ib, sicil=p.sicil, ad=p.ad, back=here) }}">+ Borç</a>{% endif %}
       {% if fin.io is not none %}<a class="btn sec" href="{{ url_for('add', i=fin.io, sicil=p.sicil, ad=p.ad, back=here) }}">+ Ödeme</a>{% endif %}
+      {% if fin.ii is not none %}<a class="btn sec btn-iptal" href="{{ url_for('iptal', i=tb.i, row=row, sicil=p.sicil, back=back or None) }}">İptal / Kısmi iptal</a>{% endif %}
+      {% if fin.it is not none %}<a class="btn sec btn-taksit" href="{{ url_for('taksit', sicil=p.sicil, ad=p.ad, dosya=fields[0][1] if fields else '', back=here) }}">Taksitlendir</a>{% endif %}
     {% endif %}
   </div>
   {% if p.e %}
@@ -67,6 +68,32 @@
       {% else %}<tr><td colspan="{{ fin.tb_odeme.header|length + 1 }}" class="mut">Ödeme kaydı yok.</td></tr>{% endfor %}
     </table></div>
   </div>
+  {% if p.e.taksit_plan %}
+  {% set to = p.e.taksit_ozet %}
+  <div class="secbox sec-taksit">
+    <div class="sech">
+      <span>TAKSİTLER</span>
+      <span class="secmeta">{{ to.odenen_adet }}/{{ to.adet }} ödendi · Plan: {{ to.toplam|tl }} ₺ · Ödenen: {{ to.odenen|tl }} ₺ · Taksitte kalan: {{ to.kalan|tl }} ₺
+        <form method="post" action="{{ url_for('taksit_sil') }}" style="display:inline;margin-left:10px" onsubmit="return confirm('Bu kişinin taksit planı silinsin mi? (Yapılan ödemeler silinmez)')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}"><input type="hidden" name="sicil" value="{{ p.sicil }}"><input type="hidden" name="back" value="{{ here }}"><button class="lk" style="color:inherit;font-size:13px">Planı sil</button></form>
+      </span>
+    </div>
+    <div class="tw"><table>
+      <tr><th></th><th>TAKSİT NO</th><th>VADE TARİHİ</th><th>TAKSİT TUTARI</th><th>ÖDENEN</th><th>TAKSİTTE KALAN</th><th>DURUM</th><th>AÇIKLAMA</th></tr>
+      {% for t in p.e.taksit_plan %}
+      <tr>
+        <td class="act">{% if t.kalan > 0 and fin.io is not none %}<a class="pay-link" href="{{ url_for('add', i=fin.io, sicil=p.sicil, ad=p.ad, tutar=t.kalan|tl, aciklama=(('Dosya ' ~ t.dosya ~ ' · ') if t.dosya else '') ~ 'Taksit ' ~ t.no, back=here) }}">Öde</a> · {% endif %}<a href="{{ url_for('edit', i=fin.it, row=t.rn, back=here) }}">Düzelt</a></td>
+        <td class="col-key">{{ t.no }}</td>
+        <td>{{ t.vade }}</td>
+        <td class="col-amt">{{ t.tutar|tl }} ₺</td>
+        <td class="col-amt" style="color:var(--odeme-ink)">{{ t.odenen|tl }} ₺</td>
+        <td class="col-amt" style="color:{{ 'var(--borc-ink)' if t.kalan > 0 else 'var(--odeme-ink)' }}">{{ t.kalan|tl }} ₺</td>
+        <td><span class="badge {{ t.cls }}">{{ t.durum }}</span></td>
+        <td>{{ t.ack }}</td>
+      </tr>
+      {% endfor %}
+    </table></div>
+  </div>
+  {% endif %}
   {% elif p.sicil %}<p class="mut">Bu sicile ait borç veya ödeme kaydı yok.</p>
   {% else %}<p class="mut">Borç ve ödeme sicil üzerinden takip edilir; Düzelt'ten sicil ekleyebilirsin.</p>{% endif %}
 </div>

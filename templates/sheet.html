@@ -6,14 +6,15 @@
     <button>Ara</button>{% if q %}<a class="btn sec" href="{{ url_for('sheet_view', i=tb.i) }}">Temizle</a>{% endif %}
   </form>
   <a class="btn sec" href="{{ url_for('rapor_tek', i=tb.i, q=q) }}">⬇ Excel</a>
-  <a class="btn" href="{{ url_for('add', i=tb.i) }}">+ Yeni kayıt</a>
+  {% if is_taksit %}<a class="btn" href="{{ url_for('taksit', back=here) }}">+ Taksit planı oluştur</a><a class="btn sec" href="{{ url_for('add', i=tb.i) }}">+ Tek satır ekle</a>{% else %}<a class="btn" href="{{ url_for('add', i=tb.i) }}">+ Yeni kayıt</a>{% endif %}
 </div>
 <div class="tw"><table>
-  <tr><th></th>{% for h in tb.header %}<th>{{ h }}</th>{% endfor %}{% if extra is not none %}<th>KİŞİLER (SİCİL / TC)</th>{% endif %}{% if debt is not none %}<th>BORÇ / KALAN</th>{% endif %}</tr>
+  <tr><th></th>{% for h in tb.header %}<th>{{ h }}</th>{% endfor %}{% if extra is not none %}<th>KİŞİLER (SİCİL / TC)</th>{% endif %}{% if debt is not none %}<th>BORÇ / KALAN</th>{% endif %}{% if is_taksit %}<th>ÖDENEN</th><th>TAKSİTTE KALAN</th><th>DURUM</th>{% endif %}</tr>
   {% for rn, vals, _f in rows %}
-  <tr><td class="act"><a href="{{ url_for('view', i=tb.i, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=tb.i, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}{% set cls = tb.header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(tb.header[loop.index0]) }}</td>{% endfor %}{% if extra is not none %}<td>{{ extra.get(rn, '') }}</td>{% endif %}{% if debt is not none %}<td>{{ debt.get(rn, '') }}</td>{% endif %}</tr>
+  {% set ti = taksit_map.get(rn) if taksit_map else none %}
+  <tr><td class="act">{% if ti and ti.kalan > 0 and io_idx is not none %}<a class="pay-link" href="{{ url_for('add', i=io_idx, sicil=ti.sicil, ad=ti.ad, tutar=ti.kalan|tl, aciklama=(('Dosya ' ~ ti.dosya ~ ' · ') if ti.dosya else '') ~ 'Taksit ' ~ ti.no, back=here) }}">Öde</a> · {% endif %}<a href="{{ url_for('view', i=tb.i, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=tb.i, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}{% set cls = tb.header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(tb.header[loop.index0]) }}</td>{% endfor %}{% if extra is not none %}<td>{{ extra.get(rn, '') }}</td>{% endif %}{% if debt is not none %}<td>{{ debt.get(rn, '') }}</td>{% endif %}{% if is_taksit %}<td class="col-amt" style="color:var(--odeme-ink)">{% if ti %}{{ ti.odenen|tl }} ₺{% endif %}</td><td class="col-amt" style="color:{{ 'var(--borc-ink)' if (ti and ti.kalan > 0) else 'var(--odeme-ink)' }}">{% if ti %}{{ ti.kalan|tl }} ₺{% endif %}</td><td>{% if ti %}<span class="badge {{ ti.cls }}">{{ ti.durum }}</span>{% endif %}</td>{% endif %}</tr>
   {% else %}
-  <tr><td colspan="{{ tb.header|length + 3 }}" class="mut">Kayıt bulunamadı.</td></tr>
+  <tr><td colspan="{{ tb.header|length + 4 }}" class="mut">Kayıt bulunamadı.</td></tr>
   {% endfor %}
 </table></div>
 {% if pages > 1 %}

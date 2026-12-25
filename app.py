@@ -1,6 +1,6 @@
-import os, io, re, secrets, hmac, time, threading
+import os, io, re, secrets, hmac, time, threading, calendar
 from decimal import Decimal
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import (Flask, render_template, request, redirect, url_for,
@@ -36,7 +36,7 @@ app.jinja_env.filters["fold"] = sheets.fold
 app.jinja_env.filters["tl"] = finance.tl
 
 PER_PAGE = 50
-APP_VERSION = "v19.5"
+APP_VERSION = "v19.7"
 
 
 def load_users():
@@ -127,7 +127,7 @@ def nav():
         try:
             titles = sheets.titles()
             by_key = {sheets.fold(t.strip()): (i, t) for i, t in enumerate(titles)}
-            fin = [by_key[k] for k in ("kisiler", "borclar", "odemeler", "iptaller") if k in by_key]
+            fin = [by_key[k] for k in ("kisiler", "borclar", "odemeler", "iptaller", "taksitler") if k in by_key]
             main = [(i, t) for i, t in enumerate(titles) if sheets.is_linked(t)]
             used = {i for i, _t in fin} | {i for i, _t in main}
             other = [(i, t) for i, t in enumerate(titles) if i not in used]
@@ -191,7 +191,7 @@ def _pline(p):
     return t.strip()
 
 
-_AMOUNT_H = re.compile(r"tutar|ceza tu")
+_AMOUNT_H = re.compile(r"tutar|ceza tu|onceki odeme")
 _AMOUNT_V = re.compile(r"-?[\d.,\s]+(tl|₺)?", re.I)
 
 
@@ -220,7 +220,7 @@ def col_cls(header=""):
     f = sheets.fold(header).strip()
     if _AMOUNT_H.search(f):
         return "col-amt"
-    if "sicil" in f or ("adi" in f and ("soyad" in f or "soyar" in f)):
+    if "sicil" in f or "ada" in f or "parsel" in f or "taksit" in f or ("adi" in f and ("soyad" in f or "soyar" in f)):
         return "col-key"
     return ""
 
@@ -576,7 +576,8 @@ def sicil():
     if key in by or key in pidx:
         e = dict(by.get(key) or {"key": key, "sicil": pidx[key]["sicil"], "ad": " / ".join(pidx[key]["names"][:3]),
                                  "borc": finance.D0, "odeme": finance.D0, "iptal": finance.D0,
-                                 "kalan": finance.D0, "borclar": [], "odemeler": [], "iptaller": []})
+                                 "kalan": finance.D0, "borclar": [], "odemeler": [], "iptaller": [],
+                                 "taksitler": [], "taksit_plan": [], "taksit_ozet": None})
         e["tc"] = ", ".join(pidx.get(key, {}).get("tc", []))
         e["vergi"] = ", ".join(pidx.get(key, {}).get("vergi", []))
         return render_template("sicil.html", mode="card", e=e, fin=fin, q=q,
@@ -613,12 +614,23 @@ def sheet_view(i):
         page = 1
     page = min(max(1, page), pages)
     rows = rows[(page - 1) * PER_PAGE: page * PER_PAGE]
+    is_taksit = sheets.fold(tb["title"].strip()) == finance.TAKSIT
+    taksit_map, io_idx = None, None
+    if is_taksit:
+        try:
+            fin = finance.summary()
+            taksit_map = fin.get("taksit_by_row") or {}
+            io_idx = fin.get("io")
+        except Exception as e:
+            app.logger.exception(e)
+            taksit_map = {}
     debt = debt_txt(tb, _fin_by()) if ex is not None else None
     return render_template("sheet.html", tb=tb, rows=rows, q=q, page=page,
-                           pages=pages, total=total, extra=ex, debt=debt)
+                           pages=pages, total=total, extra=ex, debt=debt,
+                           is_taksit=is_taksit, taksit_map=taksit_map, io_idx=io_idx)
 
 
-_BAGLI = ("kisiler", "borclar", "odemeler", "iptaller")
+_BAGLI = ("kisiler", "borclar", "odemeler", "iptaller", "taksitler")
 
 
 @app.route("/search")
@@ -847,7 +859,13 @@ def iptal(i, row):
         flash("İPTALLER sayfası bulunamadı. Siteyi yenileyip (⟳) tekrar dene.", "err")
         return redirect(view_url)
     sn = cur[1][0].strip()
+    sel_sicil = request.values.get("sicil", "").strip()
     kisiler = finance.dosya_kisiler(tb, sn)
+    if sel_sicil:
+        sk = finance.skey(sel_sicil)
+        only = [k for k in kisiler if k["sicil"] and finance.skey(k["sicil"]) == sk]
+        if only:
+            kisiler = only
     fields = [(h, v) for h, v in zip(tb["header"], cur[1]) if v.strip()]
     if request.method == "POST":
         tur = "tam" if request.form.get("tur") == "tam" else "kismi"
@@ -907,7 +925,7 @@ def iptal(i, row):
                   f"({len(items)} kişi). CEZA TUTARI ve ÖDEME DURUMU güncellendi.", "ok")
             return redirect(view_url)
     return render_template("iptal.html", tb=tb, row=row, fields=fields, sn=sn, kisiler=kisiler,
-                           back=back, today=_today(), form=request.form)
+                           sel_sicil=sel_sicil, back=back, today=_today(), form=request.form)
 
 
 @app.route("/sheet/<int:i>/iptal-sil/<int:row>", methods=["GET", "POST"])
@@ -929,6 +947,213 @@ def iptal_sil(i, row):
     sheets.log(session["user"], "İPTAL GERİ ALINDI", tb["title"], row, " | ".join(v for v in cur[1] if v))
     flash("✅ İptal geri alındı; CEZA TUTARI ve ÖDEME DURUMU yeniden hesaplandı.", "ok")
     return redirect(safe_back(request.form.get("back")) or url_for("sheet_view", i=i))
+
+def _add_months(d, months):
+    m = d.month - 1 + months
+    y = d.year + m // 12
+    m = m % 12 + 1
+    day = min(d.day, calendar.monthrange(y, m)[1])
+    return d.replace(year=y, month=m, day=day)
+
+
+def _step_date(start_d, k, aralik):
+    if k <= 0:
+        return start_d
+    if aralik == "haftalik":
+        return start_d + timedelta(days=7 * k)
+    if aralik == "15gun":
+        return start_d + timedelta(days=15 * k)
+    if aralik == "2ay":
+        return _add_months(start_d, 2 * k)
+    if aralik == "3ay":
+        return _add_months(start_d, 3 * k)
+    return _add_months(start_d, k)
+
+
+def _split_installments(total, adet):
+    """total tutarı adet taksite böler; kuruş farkı son taksite eklenir."""
+    total = Decimal(total).quantize(Decimal("0.01"))
+    base = (total / adet).quantize(Decimal("0.01"))
+    out = [base] * adet
+    diff = total - sum(out, Decimal(0))
+    out[-1] = (out[-1] + diff).quantize(Decimal("0.01"))
+    return out
+
+
+@app.route("/taksit", methods=["GET", "POST"])
+@login_required
+def taksit():
+    if request.method == "POST" and not claim_nonce():
+        flash("Bu işlem zaten yapıldı (çift tıklama engellendi).", "ok")
+        return redirect(safe_back(request.values.get("back")) or url_for("index"))
+    fin = finance.summary()
+    it, tbt = fin.get("it"), fin.get("tb_taksit")
+    back = safe_back(request.values.get("back"))
+    if it is None or tbt is None:
+        flash("TAKSİTLER sayfası bulunamadı. Siteyi yenileyip (⟳) tekrar dene.", "err")
+        return redirect(back or url_for("index"))
+
+    sicil_raw = request.values.get("sicil", "").strip()
+    dosya = request.values.get("dosya", "").strip()
+    if not sicil_raw:
+        cands = []
+        for k, e in fin["by"].items():
+            if not k:
+                continue
+            if e["kalan"] > 0 or e["taksit_plan"]:
+                pi = fin["pidx"].get(k, {})
+                cands.append({
+                    "sicil": e["sicil"],
+                    "ad": e["ad"],
+                    "kalan": e["kalan"],
+                    "taksit_ozet": e["taksit_ozet"],
+                    "tc": ", ".join(pi.get("tc", [])),
+                })
+        cands.sort(key=lambda x: (-x["kalan"], x["sicil"]))
+        return render_template("taksit.html", mode="pick", cands=cands, back=back, today=_today())
+
+    key = finance.skey(sicil_raw)
+    e = fin["by"].get(key)
+    pi = fin["pidx"].get(key, {})
+    ad = (e["ad"] if e and e["ad"] else " / ".join(pi.get("names", [])[:3])) or request.values.get("ad", "").strip()
+    sicil_val = (e["sicil"] if e and e["sicil"] else pi.get("sicil", "")) or sicil_raw
+    tc_val = ", ".join(pi.get("tc", []))
+    vg_val = ", ".join(pi.get("vergi", []))
+    if not dosya:
+        for rec in finance.linked_records(key):
+            if rec["rows"]:
+                dosya = rec["rows"][0][1][0].strip()
+                break
+    kalan = e["kalan"] if e else Decimal(0)
+    mevcut_ozet = e["taksit_ozet"] if e else None
+    mevcut_rows = [r[0] for r in e["taksitler"]] if e else []
+
+    if request.method == "POST":
+        c = finance._cols(tbt["header"])
+        if "sicil" not in c or "tutar" not in c:
+            flash("TAKSİTLER sayfasında SİCİL ve TUTAR sütunları bulunamadı.", "err")
+            return redirect(back or url_for("sicil", s=sicil_val))
+
+        nos = request.form.getlist("tk_no")
+        vades = request.form.getlist("tk_vade")
+        tutars = request.form.getlist("tk_tutar")
+        acks = request.form.getlist("tk_ack")
+        replace_old = request.form.get("replace") == "1"
+        items, err = [], None
+
+        if tutars:
+            m = max(len(nos), len(vades), len(tutars), len(acks))
+            nos += [""] * (m - len(nos))
+            vades += [""] * (m - len(vades))
+            tutars += [""] * (m - len(tutars))
+            acks += [""] * (m - len(acks))
+            for idx, (no, vd, tut, ack) in enumerate(zip(nos, vades, tutars, acks), 1):
+                tut_s = tut.strip()
+                if not tut_s and not vd.strip() and not ack.strip():
+                    continue
+                d = sheets.to_dec(tut_s)
+                if d is None or d <= 0:
+                    err = f"{idx}. taksit tutarı geçersiz."
+                    break
+                items.append((no.strip() or f"{idx}/{m}", vd.strip() or _today(), d, ack.strip()))
+        else:
+            tot_d = sheets.to_dec(request.form.get("toplam", ""))
+            try:
+                adet = int(request.form.get("adet", "0"))
+            except ValueError:
+                adet = 0
+            if tot_d is None or tot_d <= 0:
+                err = "Taksitlendirilecek tutar geçersiz."
+            elif adet < 1 or adet > 60:
+                err = "Taksit sayısı 1 ile 60 arasında olmalı."
+            else:
+                start_d = finance._parse_date(request.form.get("ilk_tarih", "")) or datetime.now(sheets.TZ).date()
+                aralik = request.form.get("aralik", "aylik")
+                base_ack = request.form.get("aciklama", "").strip()
+                for idx, amt in enumerate(_split_installments(tot_d, adet), 1):
+                    vd = _step_date(start_d, idx - 1, aralik).strftime("%d.%m.%Y")
+                    items.append((f"{idx}/{adet}", vd, amt, base_ack))
+
+        if not err and not items:
+            err = "En az bir taksit satırı olmalı."
+        if err:
+            flash(err, "err")
+        else:
+            j_dosya = sheets.col_find(tbt["header"], "dosya")
+            j_tno = sheets.col_find(tbt["header"], "taksit")
+            j_vade = sheets.col_find(tbt["header"], "vade")
+            if j_vade is None:
+                j_vade = c.get("tarih")
+            j_onc = sheets.col_find(tbt["header"], "onceki")
+            j_ack = sheets.col_find(tbt["header"], "aciklama")
+
+            if replace_old and mevcut_rows:
+                sheets.clear_rows(it, mevcut_rows)
+                onceki_odeme = e["odeme"] if e else Decimal(0)
+            elif not mevcut_rows:
+                onceki_odeme = e["odeme"] if e else Decimal(0)
+            else:
+                onceki_odeme = Decimal(0)
+
+            rows = []
+            for no, vd, amt, ack in items:
+                r = [""] * len(tbt["header"])
+                r[c["sicil"]] = sicil_val
+                if "ad" in c:
+                    r[c["ad"]] = ad
+                if j_dosya is not None:
+                    r[j_dosya] = dosya
+                if j_tno is not None:
+                    r[j_tno] = no
+                if j_vade is not None:
+                    r[j_vade] = vd
+                r[c["tutar"]] = f"{amt:.2f}".replace(".", ",")
+                if j_onc is not None:
+                    r[j_onc] = f"{onceki_odeme:.2f}".replace(".", ",")
+                if j_ack is not None:
+                    r[j_ack] = ack or (f"Dosya {dosya}" if dosya else "")
+                if "tc" in c:
+                    r[c["tc"]] = tc_val
+                if "vergi" in c:
+                    r[c["vergi"]] = vg_val
+                rows.append(r)
+
+            sheets.append_rows(it, rows)
+            toplam = sum((x[2] for x in items), Decimal(0))
+            sheets.log(session["user"], "TAKSİT PLANI", tbt["title"], "",
+                       f"Sicil {sicil_val} ({ad}) · {len(items)} taksit · toplam {finance.tl(toplam)} ₺")
+            flash(f"✅ Kayıt yapılmıştır — {len(items)} taksit oluşturuldu (toplam {finance.tl(toplam)} ₺).", "ok")
+            return redirect(back or url_for("sicil", s=sicil_val))
+
+    default_amt = f"{max(kalan, Decimal(0)):.2f}".replace(".", ",") if kalan > 0 else ""
+    return render_template("taksit.html", mode="plan", sicil=sicil_val, ad=ad, dosya=dosya,
+                           e=e, kalan=kalan, default_amt=default_amt, mevcut_ozet=mevcut_ozet,
+                           back=back, today=_today(), form=request.form)
+
+
+@app.route("/taksit/sil", methods=["GET", "POST"])
+@login_required
+@post_only
+def taksit_sil():
+    if request.method == "POST" and not claim_nonce():
+        flash("Bu işlem zaten yapıldı (çift tıklama engellendi).", "ok")
+        return redirect(safe_back(request.form.get("back")) or url_for("index"))
+    fin = finance.summary()
+    it = fin.get("it")
+    sicil_raw = request.form.get("sicil", "").strip()
+    back = safe_back(request.form.get("back"))
+    if it is None or not sicil_raw:
+        abort(404)
+    e = fin["by"].get(finance.skey(sicil_raw))
+    rows = [r[0] for r in e["taksitler"]] if e else []
+    if rows:
+        sheets.clear_rows(it, rows)
+        sheets.log(session["user"], "TAKSİT SİL", "TAKSİTLER", "", f"Sicil {sicil_raw} · {len(rows)} taksit silindi")
+        flash(f"✅ Taksit planı silindi ({len(rows)} taksit).", "ok")
+    else:
+        flash("Silinecek taksit kaydı bulunamadı.", "ok")
+    return redirect(back or url_for("sicil", s=sicil_raw))
+
 
 
 @app.route("/sheet/<int:i>/edit/<int:row>", methods=["GET", "POST"])
@@ -1044,13 +1269,15 @@ def _cell(v, header):
     return s
 
 
-def _fill_sheet(ws, tb, rows, ex=None, debt=None):
+def _fill_sheet(ws, tb, rows, ex=None, debt=None, taksit_map=None):
     headers = list(tb["header"])
     nb = len(headers)
     if ex is not None:
         headers.append("KİŞİLER (SİCİL / TC)")
     if debt is not None:
         headers.append("BORÇ / KALAN")
+    if taksit_map is not None:
+        headers += ["ÖDENEN", "TAKSİTTE KALAN", "DURUM"]
     ws.append(headers)
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
@@ -1062,6 +1289,12 @@ def _fill_sheet(ws, tb, rows, ex=None, debt=None):
             line.append(ex.get(rn, ""))
         if debt is not None:
             line.append(debt.get(rn, ""))
+        if taksit_map is not None:
+            ti = taksit_map.get(rn)
+            if ti:
+                line += [float(ti["odenen"]), float(ti["kalan"]), ti["durum"]]
+            else:
+                line += ["", "", ""]
         ws.append(line)
     ws.freeze_panes = "A2"
     for j, h in enumerate(headers, 1):
@@ -1122,7 +1355,8 @@ def build_full_workbook():
         tb = sheets.get_table(i)
         ex = extra_txt(tb)
         debt = debt_txt(tb, by) if ex is not None else None
-        _fill_sheet(wb.create_sheet(_safe_title(tb["title"], used)), tb, tb["rows"], ex, debt)
+        tmap = (fin.get("taksit_by_row") if (fin and sheets.fold(tb["title"].strip()) == finance.TAKSIT) else None)
+        _fill_sheet(wb.create_sheet(_safe_title(tb["title"], used)), tb, tb["rows"], ex, debt, tmap)
         counts.append((tb["title"], len(tb["rows"])))
     if fin:
         _fill_kalan(wb.create_sheet(_safe_title("Kalan borç", used)), fin)
@@ -1209,7 +1443,8 @@ def rapor_tek(i):
     rows = [r for r in tb["rows"] if _hit(q, r, ex)] if q else tb["rows"]
     wb = Workbook()
     wb.remove(wb.active)
-    _fill_sheet(wb.create_sheet(_safe_title(tb["title"], set())), tb, rows, ex, debt)
+    tmap = (finance.summary().get("taksit_by_row") if sheets.fold(tb["title"].strip()) == finance.TAKSIT else None)
+    _fill_sheet(wb.create_sheet(_safe_title(tb["title"], set())), tb, rows, ex, debt, tmap)
     slug = re.sub(r"[^a-z0-9]+", "-", sheets.fold(tb["title"])).strip("-") or "sayfa"
     sheets.log(session["user"], "RAPOR", tb["title"], "",
                f"Excel indirildi ({len(rows)} satır" + (f", filtre: {q})" if q else ")"))

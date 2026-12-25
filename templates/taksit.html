@@ -1,0 +1,227 @@
+{% extends "base.html" %}{% block body %}
+{% if mode == 'pick' %}
+<div class="bar">
+  <h2>Taksitle Ödeme Planı Oluştur</h2>
+</div>
+<div class="card" style="margin-bottom:14px">
+  <p style="margin:0 0 10px">Taksitlendirmek istediğin kişiyi aşağıdan seç (kalan borcu olanlar en üstte listelenir):</p>
+  <input type="search" id="tk-filter" placeholder="Sicil, ad soyad veya TC ile süz..." style="margin-bottom:12px">
+  <div class="tw"><table id="tk-pick">
+    <tr><th></th><th>SİCİL</th><th>ADI SOYADI</th><th>TC KİMLİK NO</th><th>KALAN BORÇ</th><th>MEVCUT TAKSİT</th></tr>
+    {% for c in cands %}
+    <tr>
+      <td class="act"><a class="btn" style="padding:6px 14px;font-size:14px" href="{{ url_for('taksit', sicil=c.sicil, back=back or None) }}">Taksitlendir</a></td>
+      <td class="col-key"><a href="{{ url_for('sicil', s=c.sicil) }}">{{ c.sicil }}</a></td>
+      <td class="col-key">{{ c.ad }}</td>
+      <td>{{ c.tc }}</td>
+      <td class="col-amt" style="color:{{ 'var(--err)' if c.kalan > 0 else 'var(--ok)' }}">{{ c.kalan|tl }} ₺</td>
+      <td>{% if c.taksit_ozet %}{{ c.taksit_ozet.odenen_adet }}/{{ c.taksit_ozet.adet }} ödendi · kalan {{ c.taksit_ozet.kalan|tl }} ₺{% else %}<span class="mut">Plan yok</span>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="mut">Kalan borcu olan sicil bulunamadı.</td></tr>
+    {% endfor %}
+  </table></div>
+</div>
+<script>
+(function(){
+  var q=document.getElementById('tk-filter'),rows=document.querySelectorAll('#tk-pick tr');
+  if(!q)return;
+  q.addEventListener('input',function(){
+    var v=q.value.trim().toLowerCase();
+    for(var i=1;i<rows.length;i++){rows[i].style.display=(!v||rows[i].textContent.toLowerCase().indexOf(v)>-1)?'':'none';}
+  });
+})();
+</script>
+{% else %}
+<div class="bar">
+  <h2>Taksitle Ödeme Planı <span class="idmeta">{{ ad or '(adsız)' }} · Sicil {{ sicil }}{% if dosya %} · Dosya {{ dosya }}{% endif %}</span></h2>
+</div>
+
+{% if e %}
+<div class="grid" style="margin-bottom:14px">
+  <div class="card"><div class="n">Toplam borç</div><h3>{{ e.borc|tl }} ₺</h3></div>
+  {% if e.iptal > 0 %}<div class="card"><div class="n">İptal edilen</div><h3>{{ e.iptal|tl }} ₺</h3></div>{% endif %}
+  <div class="card"><div class="n">Şimdiye kadar ödenen</div><h3>{{ e.odeme|tl }} ₺</h3></div>
+  <div class="card" style="border:2px solid var(--taksit)"><div class="n" style="color:var(--taksit-ink);font-weight:700">Güncel kalan tutar</div><h3 style="color:var(--err)">{{ e.kalan|tl }} ₺</h3></div>
+</div>
+{% endif %}
+
+{% if mevcut_ozet %}
+<div class="flash err" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+  <span>Bu sicilin mevcut taksit planı var: <b>{{ mevcut_ozet.adet }} taksit</b> · Plan toplamı <b>{{ mevcut_ozet.toplam|tl }} ₺</b> · Ödenen <b>{{ mevcut_ozet.odenen|tl }} ₺</b> · Taksitte kalan <b>{{ mevcut_ozet.kalan|tl }} ₺</b>.</span>
+  <form method="post" action="{{ url_for('taksit_sil') }}" style="margin:0" onsubmit="return confirm('Mevcut taksit planı tamamen silinsin mi? (Ödemeler silinmez)')">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}">
+    <input type="hidden" name="sicil" value="{{ sicil }}"><input type="hidden" name="back" value="{{ back or here }}">
+    <button class="sec">Mevcut planı sil</button>
+  </form>
+</div>
+{% endif %}
+
+<form method="post" class="person" id="tk-form">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}">
+  <input type="hidden" name="sicil" value="{{ sicil }}">
+  <input type="hidden" name="ad" value="{{ ad }}">
+  <input type="hidden" name="dosya" value="{{ dosya }}">
+  <input type="hidden" name="back" value="{{ back or '' }}">
+
+  <div class="grid" style="margin-bottom:12px">
+    <div>
+      <label class="mut" style="display:block;font-weight:700;margin-bottom:4px">Taksitlendirilecek Tutar (₺)</label>
+      <input type="text" id="tk-toplam" name="toplam" data-money="1" inputmode="decimal" value="{{ form.get('toplam', default_amt) }}" placeholder="örn. 80.000" required>
+    </div>
+    <div>
+      <label class="mut" style="display:block;font-weight:700;margin-bottom:4px">Taksit Sayısı</label>
+      <input type="number" id="tk-adet" name="adet" min="1" max="60" value="{{ form.get('adet', '4') }}" required>
+      <div class="qcnts" style="margin-top:6px">
+        {% for n in (2, 3, 4, 6, 8, 10, 12) %}<button type="button" class="qcnt" data-n="{{ n }}">{{ n }}</button>{% endfor %}
+      </div>
+    </div>
+    <div>
+      <label class="mut" style="display:block;font-weight:700;margin-bottom:4px">İlk Taksit Tarihi</label>
+      <input type="text" id="tk-ilk" name="ilk_tarih" value="{{ form.get('ilk_tarih', today) }}" placeholder="GG.AA.YYYY">
+    </div>
+    <div>
+      <label class="mut" style="display:block;font-weight:700;margin-bottom:4px">Ödeme Aralığı</label>
+      <select id="tk-aralik" name="aralik" style="width:100%">
+        <option value="aylik" {% if form.get('aralik','aylik')=='aylik' %}selected{% endif %}>Aylık (her ay)</option>
+        <option value="15gun" {% if form.get('aralik')=='15gun' %}selected{% endif %}>15 günde bir</option>
+        <option value="haftalik" {% if form.get('aralik')=='haftalik' %}selected{% endif %}>Haftalık</option>
+        <option value="2ay" {% if form.get('aralik')=='2ay' %}selected{% endif %}>2 ayda bir</option>
+        <option value="3ay" {% if form.get('aralik')=='3ay' %}selected{% endif %}>3 ayda bir</option>
+      </select>
+    </div>
+    <div style="grid-column:1/-1">
+      <label class="mut" style="display:block;font-weight:700;margin-bottom:4px">Açıklama / Karar No (isteğe bağlı)</label>
+      <input type="text" id="tk-ack" name="aciklama" value="{{ form.get('aciklama', ('Dosya ' ~ dosya) if dosya else '') }}" placeholder="örn. Dosya 1687 · Taksitlendirme dilekçesi">
+    </div>
+  </div>
+
+  {% if mevcut_ozet %}
+  <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-weight:600">
+    <input type="checkbox" name="replace" value="1" checked style="width:auto">
+    Mevcut taksit planını temizleyip yerine bu yeni planı kaydet
+  </label>
+  {% endif %}
+
+  <div id="tk-ozet" class="totline" style="font-size:17px;margin-bottom:12px"></div>
+
+  <div class="secbox sec-taksit" style="margin-top:8px">
+    <div class="sech"><span>TAKSİT TABLOSU (OTOMATİK HESAPLANIR — İSTERSEN TUTAR / VADE DÜZELTEBİLİRSİN)</span><span class="secmeta" id="tk-sum-badge"></span></div>
+    <div class="tw"><table id="tk-tbl">
+      <thead><tr><th style="width:110px">TAKSİT NO</th><th style="width:160px">VADE TARİHİ</th><th style="width:190px">TAKSİT TUTARI (₺)</th><th>AÇIKLAMA</th></tr></thead>
+      <tbody id="tk-body"></tbody>
+    </table></div>
+  </div>
+
+  <div class="bar" style="margin-top:14px">
+    <button>Taksit planını kaydet</button>
+    <a class="btn sec" href="{{ back or url_for('sicil', s=sicil) }}">Vazgeç</a>
+  </div>
+  <p class="mut" style="font-size:13px;margin:0">Ödeme eklendikçe (ister buradan ister ÖDEMELER sayfasından) hem kişinin toplam kalan borcu düşer hem de ilk ödenmemiş taksitten başlayarak taksitte kalan tutar otomatik hesaplanır.</p>
+</form>
+
+<script>
+(function(){
+  var inpTot=document.getElementById('tk-toplam');
+  var inpAdet=document.getElementById('tk-adet');
+  var inpIlk=document.getElementById('tk-ilk');
+  var selAr=document.getElementById('tk-aralik');
+  var inpAck=document.getElementById('tk-ack');
+  var tbody=document.getElementById('tk-body');
+  var ozet=document.getElementById('tk-ozet');
+  var badge=document.getElementById('tk-sum-badge');
+
+  function parseM(v){
+    v=(v||'').replace(/[^\d.,\-]/g,'');
+    if(!/\d/.test(v))return NaN;
+    if(v.indexOf(',')>-1&&v.indexOf('.')>-1){v=v.lastIndexOf(',')>v.lastIndexOf('.')?v.replace(/\./g,'').replace(',','.'):v.replace(/,/g,'');}
+    else if(v.indexOf(',')>-1){v=v.split(',').length>2?v.replace(/,/g,''):v.replace(',','.');}
+    else if(/^-?\d{1,3}(\.\d{3})+$/.test(v)){v=v.replace(/\./g,'');}
+    return parseFloat(v);
+  }
+  function fmtM(n){
+    var neg=n<0;n=Math.abs(n);
+    var p=n.toFixed(2).split('.');
+    var i=p[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+    return (neg?'-':'')+i+(p[1]==='00'?'':','+p[1]);
+  }
+  function fmtTL(n){
+    var neg=n<0;n=Math.abs(n);
+    var p=n.toFixed(2).split('.');
+    var i=p[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+    return (neg?'-':'')+i+','+p[1];
+  }
+  function parseD(s){
+    var m=(s||'').trim().match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
+    if(!m)return new Date();
+    return new Date(parseInt(m[3],10),parseInt(m[2],10)-1,parseInt(m[1],10));
+  }
+  function fmtD(d){
+    var dd=('0'+d.getDate()).slice(-2),mm=('0'+(d.getMonth()+1)).slice(-2);
+    return dd+'.'+mm+'.'+d.getFullYear();
+  }
+  function addMonths(d,m){
+    var y=d.getFullYear(),mo=d.getMonth()+m;
+    var ny=y+Math.floor(mo/12),nmo=((mo%12)+12)%12;
+    var last=new Date(ny,nmo+1,0).getDate();
+    return new Date(ny,nmo,Math.min(d.getDate(),last));
+  }
+  function stepD(start,k,ar){
+    if(k<=0)return new Date(start.getTime());
+    if(ar==='haftalik')return new Date(start.getFullYear(),start.getMonth(),start.getDate()+7*k);
+    if(ar==='15gun')return new Date(start.getFullYear(),start.getMonth(),start.getDate()+15*k);
+    if(ar==='2ay')return addMonths(start,2*k);
+    if(ar==='3ay')return addMonths(start,3*k);
+    return addMonths(start,k);
+  }
+  function updateSum(){
+    var s=0,cnt=0;
+    Array.prototype.forEach.call(tbody.querySelectorAll('input[name=tk_tutar]'),function(i){
+      var v=parseM(i.value);if(!isNaN(v)&&v>0){s+=v;cnt++;}
+    });
+    badge.textContent=cnt+' taksit · Toplam '+fmtTL(s)+' ₺';
+  }
+  function rebuild(){
+    var tot=parseM(inpTot.value);
+    var adet=parseInt(inpAdet.value,10);
+    tbody.innerHTML='';
+    if(isNaN(tot)||tot<=0||isNaN(adet)||adet<1||adet>60){
+      ozet.innerHTML='Taksitlendirilecek tutar ve taksit sayısını (1–60) yaz.';
+      badge.textContent='';
+      return;
+    }
+    var base=Math.round((tot/adet)*100)/100;
+    var start=parseD(inpIlk.value);
+    var ar=selAr.value;
+    var ack=inpAck.value.trim();
+    var running=0;
+    for(var k=1;k<=adet;k++){
+      var amt=(k<adet)?base:Math.round((tot-running)*100)/100;
+      running=Math.round((running+amt)*100)/100;
+      var tr=document.createElement('tr');
+      var no=k+'/'+adet;
+      var vd=fmtD(stepD(start,k-1,ar));
+      var rAck=ack?(ack+' · '+k+'. taksit'):(k+'. taksit');
+      tr.innerHTML=
+        '<td><input type="text" name="tk_no" value="'+no+'" style="font-weight:700"></td>'+
+        '<td><input type="text" name="tk_vade" value="'+vd+'"></td>'+
+        '<td><input type="text" name="tk_tutar" data-money="1" inputmode="decimal" value="'+fmtM(amt)+'" style="font-weight:700"></td>'+
+        '<td><input type="text" name="tk_ack" value=""></td>';
+      tr.querySelector('input[name=tk_ack]').value=rAck;
+      tbody.appendChild(tr);
+    }
+    ozet.innerHTML='Toplam <b>'+fmtTL(tot)+' ₺</b> ÷ <b>'+adet+' taksit</b> = Taksit başına <b>'+fmtTL(base)+' ₺</b>';
+    updateSum();
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('.qcnt'),function(b){
+    b.addEventListener('click',function(){inpAdet.value=b.dataset.n;rebuild();});
+  });
+  [inpTot,inpAdet,inpIlk,inpAck].forEach(function(el){el.addEventListener('input',rebuild);});
+  selAr.addEventListener('change',rebuild);
+  tbody.addEventListener('input',updateSum);
+  rebuild();
+})();
+</script>
+{% endif %}
+{% endblock %}

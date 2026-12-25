@@ -515,6 +515,7 @@ FINANCE_SHEETS = {
     "BORÇLAR": ["SİCİL", "ADI SOYADI", "BORÇ TÜRÜ", "TARİH", "K.NO./AÇIKLAMA", "TUTAR", "TC KİMLİK NO", "VERGİ NO"],
     "ÖDEMELER": ["SİCİL", "ADI SOYADI", "TARİH", "MAKBUZ NO", "AÇIKLAMA", "TUTAR", "TC KİMLİK NO", "VERGİ NO"],
     "İPTALLER": ["SİCİL", "ADI SOYADI", "TARİH", "İPTAL TÜRÜ", "K.NO./AÇIKLAMA", "TUTAR", "TC KİMLİK NO", "VERGİ NO"],
+    "TAKSİTLER": ["SİCİL", "ADI SOYADI", "DOSYA NO", "TAKSİT NO", "VADE TARİHİ", "TUTAR", "ÖNCEKİ ÖDEME", "AÇIKLAMA", "TC KİMLİK NO", "VERGİ NO"],
 }
 FIN_KEYS = {fold(t) for t in FINANCE_SHEETS}
 DEFAULT_IPTAL_TURU = ["TAM İPTAL", "KISMİ İPTAL"]
@@ -580,7 +581,7 @@ def find_sheet(foldname):
 
 def _num_cols(tb):
     if fold(tb["title"].strip()) in FIN_KEYS:
-        return {j for j, h in enumerate(tb["header"]) if fold(h) == "tutar"}
+        return {j for j, h in enumerate(tb["header"]) if fold(h) in ("tutar", "onceki odeme")}
     return set()
 
 
@@ -738,19 +739,24 @@ def rename_dosya_marker(old_sn, new_sn):
     """BORÇLAR ve İPTALLER'de 'Dosya <eski>' ile başlayan açıklamaları yeni dosya numarasıyla günceller."""
     old, new = f"Dosya {str(old_sn).strip()}", f"Dosya {str(new_sn).strip()}"
     total = 0
-    for name in ("borclar", "iptaller"):
+    old_raw, new_raw = str(old_sn).strip(), str(new_sn).strip()
+    for name in ("borclar", "iptaller", "taksitler"):
         i = find_sheet(name)
         if i is None:
             continue
         tb = get_table(i)
         j = col_find(tb["header"], "aciklama")
-        if j is None:
+        dj = col_find(tb["header"], "dosya") if name == "taksitler" else None
+        if j is None and dj is None:
             continue
         cells = []
         for rn, vals, _f in tb["rows"]:
-            v = vals[j].strip()
-            if v == old or v.startswith(old + " "):
-                cells.append((rn, j, new + v[len(old):]))
+            if j is not None:
+                v = vals[j].strip()
+                if v == old or v.startswith(old + " "):
+                    cells.append((rn, j, new + v[len(old):]))
+            if dj is not None and vals[dj].strip() == old_raw:
+                cells.append((rn, dj, new_raw))
         total += set_cells(i, cells) if cells else 0
     return total
 
@@ -792,6 +798,23 @@ def clear_row(i, row):
     n = len(tb["header"])
     ws.update(values=[[""] * n], range_name=f"A{row}:{col_letter(n - 1)}{row}", value_input_option="RAW")
     invalidate(i)
+
+
+@_locked
+def clear_rows(i, rows):
+    """Birden fazla satırı tek Google isteğiyle boşaltır."""
+    rows = sorted({int(r) for r in rows})
+    if not rows:
+        return 0
+    tb = get_table(i, fresh=True)
+    ws = worksheets()[i]
+    n = len(tb["header"])
+    last = col_letter(n - 1)
+    blank = [[""] * n]
+    data = [{"range": f"A{r}:{last}{r}", "values": blank} for r in rows]
+    ws.batch_update(data, value_input_option="RAW")
+    invalidate(i)
+    return len(rows)
 
 
 @_locked

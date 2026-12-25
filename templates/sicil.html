@@ -4,6 +4,7 @@
   <h2>Sicil {{ e.sicil }} <span class="idmeta">{{ e.ad }}</span></h2>
   {% if fin.ib is not none %}<a class="btn" href="{{ url_for('add', i=fin.ib, sicil=e.sicil, ad=e.ad) }}">+ Borç ekle</a>{% endif %}
   {% if fin.io is not none %}<a class="btn sec" href="{{ url_for('add', i=fin.io, sicil=e.sicil, ad=e.ad) }}">+ Ödeme ekle</a>{% endif %}
+  {% if fin.it is not none %}<a class="btn sec btn-taksit" href="{{ url_for('taksit', sicil=e.sicil, ad=e.ad, back=here) }}">Taksitlendir</a>{% endif %}
 </div>
 {% if e.tc or e.vergi %}<p class="mut" style="margin:0 0 12px">{% if e.tc %}TC kimlik no: {{ e.tc }}{% endif %}{% if e.tc and e.vergi %} · {% endif %}{% if e.vergi %}Vergi no: {{ e.vergi }}{% endif %}</p>{% endif %}
 <div class="grid" style="margin-bottom:14px">
@@ -48,6 +49,32 @@
     <tr><th></th>{% for h in fin.tb_odeme.header %}<th>{{ h }}</th>{% endfor %}</tr>
     {% for rn, vals in e.odemeler %}<tr><td class="act"><a href="{{ url_for('view', i=fin.io, row=rn, back=here) }}">İncele</a> · <a href="{{ url_for('edit', i=fin.io, row=rn, back=here) }}">Düzelt</a></td>{% for v in vals %}{% set cls = fin.tb_odeme.header[loop.index0]|col_cls %}<td{% if cls %} class="{{ cls }}"{% endif %}>{{ v|cell(fin.tb_odeme.header[loop.index0]) }}</td>{% endfor %}</tr>
     {% else %}<tr><td colspan="{{ fin.tb_odeme.header|length + 1 }}" class="mut">Ödeme kaydı yok.</td></tr>{% endfor %}
+  </table></div>
+</div>
+{% endif %}
+{% if e.taksit_plan %}
+{% set to = e.taksit_ozet %}
+<div class="secbox sec-taksit">
+  <div class="sech">
+    <span>TAKSİTLER</span>
+    <span class="secmeta">{{ to.odenen_adet }}/{{ to.adet }} ödendi · Plan: {{ to.toplam|tl }} ₺ · Ödenen: {{ to.odenen|tl }} ₺ · Taksitte kalan: {{ to.kalan|tl }} ₺
+      <form method="post" action="{{ url_for('taksit_sil') }}" style="display:inline;margin-left:10px" onsubmit="return confirm('Bu kişinin taksit planı silinsin mi? (Yapılan ödemeler silinmez)')"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="nonce" value="{{ nonce() }}"><input type="hidden" name="sicil" value="{{ e.sicil }}"><input type="hidden" name="back" value="{{ here }}"><button class="lk" style="color:inherit;font-size:13px">Planı sil</button></form>
+    </span>
+  </div>
+  <div class="tw"><table>
+    <tr><th></th><th>TAKSİT NO</th><th>VADE TARİHİ</th><th>TAKSİT TUTARI</th><th>ÖDENEN</th><th>TAKSİTTE KALAN</th><th>DURUM</th><th>AÇIKLAMA</th></tr>
+    {% for t in e.taksit_plan %}
+    <tr>
+      <td class="act">{% if t.kalan > 0 and fin.io is not none %}<a class="pay-link" href="{{ url_for('add', i=fin.io, sicil=e.sicil, ad=e.ad, tutar=t.kalan|tl, aciklama=(('Dosya ' ~ t.dosya ~ ' · ') if t.dosya else '') ~ 'Taksit ' ~ t.no, back=here) }}">Öde</a> · {% endif %}<a href="{{ url_for('edit', i=fin.it, row=t.rn, back=here) }}">Düzelt</a></td>
+      <td class="col-key">{{ t.no }}</td>
+      <td>{{ t.vade }}</td>
+      <td class="col-amt">{{ t.tutar|tl }} ₺</td>
+      <td class="col-amt" style="color:var(--odeme-ink)">{{ t.odenen|tl }} ₺</td>
+      <td class="col-amt" style="color:{{ 'var(--borc-ink)' if t.kalan > 0 else 'var(--odeme-ink)' }}">{{ t.kalan|tl }} ₺</td>
+      <td><span class="badge {{ t.cls }}">{{ t.durum }}</span></td>
+      <td>{{ t.ack }}</td>
+    </tr>
+    {% endfor %}
   </table></div>
 </div>
 {% endif %}

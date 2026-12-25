@@ -1,5 +1,5 @@
 """Borç / ödeme hesapları: sicil üzerinden kalan tutar."""
-import re
+import re, datetime
 from decimal import Decimal
 
 import sheets
@@ -9,10 +9,21 @@ D0 = Decimal(0)
 BORC = "borclar"
 ODEME = "odemeler"
 IPTAL = "iptaller"
+TAKSIT = "taksitler"
 
 
 def is_finance(title):
-    return fold(title.strip()) in (BORC, ODEME, IPTAL)
+    return fold(title.strip()) in (BORC, ODEME, IPTAL, TAKSIT)
+
+
+def _parse_date(s):
+    s = str(s or "").strip()
+    for fmt in ("%d.%m.%Y", "%d/%m/%Y", "%Y-%m-%d", "%m/%d/%Y"):
+        try:
+            return datetime.datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    return None
 
 
 def tl(d):
@@ -86,15 +97,18 @@ def summary():
 
 
 def _summary():
-    ib, io_, ii = sheets.find_sheet(BORC), sheets.find_sheet(ODEME), sheets.find_sheet(IPTAL)
+    ib, io_, ii, it = (sheets.find_sheet(BORC), sheets.find_sheet(ODEME),
+                       sheets.find_sheet(IPTAL), sheets.find_sheet(TAKSIT))
     pidx = people_index()
-    res = {"ib": ib, "io": io_, "ii": ii, "pidx": pidx, "by": {}, "borc": D0, "odeme": D0,
-           "iptal": D0, "kalan": D0, "bad": 0, "tb_borc": None, "tb_odeme": None, "tb_iptal": None}
+    res = {"ib": ib, "io": io_, "ii": ii, "it": it, "pidx": pidx, "by": {}, "borc": D0, "odeme": D0,
+           "iptal": D0, "kalan": D0, "bad": 0, "tb_borc": None, "tb_odeme": None, "tb_iptal": None,
+           "tb_taksit": None, "taksit_by_row": {}}
     by = res["by"]
 
     def ent(k, s):
         return by.setdefault(k, {"key": k, "sicil": s, "ad": "", "borc": D0, "odeme": D0, "iptal": D0,
-                                 "kalan": D0, "borclar": [], "odemeler": [], "iptaller": []})
+                                 "kalan": D0, "borclar": [], "odemeler": [], "iptaller": [],
+                                 "taksitler": [], "taksit_plan": [], "taksit_ozet": None})
 
     for kind, idx, lst in (("borc", ib, "borclar"), ("odeme", io_, "odemeler"), ("iptal", ii, "iptaller")):
         if idx is None:
@@ -116,10 +130,97 @@ def _summary():
             res[kind] += d
             if not e["ad"] and "ad" in c and vals[c["ad"]].strip():
                 e["ad"] = vals[c["ad"]].strip()
+
+    # TAKSİTLER: her taksit satırına yapılan ödemeler sırayla (FIFO) dağıtılır
+    raw_taksit = {}
+    if it is not None:
+        tb = sheets.get_table(it)
+        res["tb_taksit"] = tb
+        c = _cols(tb["header"])
+        if "tutar" in c:
+            j_dosya = sheets.col_find(tb["header"], "dosya")
+            j_tno = sheets.col_find(tb["header"], "taksit")
+            j_vade = sheets.col_find(tb["header"], "vade")
+            if j_vade is None:
+                j_vade = c.get("tarih")
+            j_onc = sheets.col_find(tb["header"], "onceki")
+            j_ack = sheets.col_find(tb["header"], "aciklama")
+            for rn, vals, _f in tb["rows"]:
+                s = vals[c["sicil"]].strip() if "sicil" in c else ""
+                d = sheets.to_dec(vals[c["tutar"]])
+                if d is None:
+                    d = D0
+                onc = sheets.to_dec(vals[j_onc]) if (j_onc is not None and vals[j_onc].strip()) else D0
+                if onc is None:
+                    onc = D0
+                k = skey(s)
+                e = ent(k, s)
+                e["taksitler"].append((rn, vals))
+                if not e["ad"] and "ad" in c and vals[c["ad"]].strip():
+                    e["ad"] = vals[c["ad"]].strip()
+                raw_taksit.setdefault(k, []).append({
+                    "rn": rn,
+                    "sicil": s,
+                    "ad": vals[c["ad"]].strip() if "ad" in c else "",
+                    "dosya": vals[j_dosya].strip() if j_dosya is not None else "",
+                    "no": vals[j_tno].strip() if j_tno is not None else "",
+                    "vade": vals[j_vade].strip() if j_vade is not None else "",
+                    "tutar": max(d, D0),
+                    "onceki": max(onc, D0),
+                    "ack": vals[j_ack].strip() if j_ack is not None else "",
+                })
+
+    today_d = datetime.datetime.now(sheets.TZ).date()
     for k, e in by.items():
         e["kalan"] = e["borc"] - e["iptal"] - e["odeme"]
         if not e["ad"]:
             e["ad"] = " / ".join(pidx.get(k, {}).get("names", [])[:3])
+        items = raw_taksit.get(k)
+        if items:
+            items.sort(key=lambda x: x["rn"])
+            baseline = items[0]["onceki"]
+            avail = max(e["odeme"] - baseline, D0)
+            tot_t, tot_o, tot_k, paid_cnt, late_cnt = D0, D0, D0, 0, 0
+            plan = []
+            for item in items:
+                tut = item["tutar"]
+                odn = min(tut, avail)
+                avail -= odn
+                kal = max(tut - odn, D0)
+                vd = _parse_date(item["vade"])
+                overdue = bool(kal > 0 and vd and vd < today_d)
+                if tut > 0 and kal <= 0:
+                    durum, cls = "ÖDENDİ", "b-ok"
+                    paid_cnt += 1
+                elif odn > 0:
+                    if overdue:
+                        durum, cls = "KISMİ · GECİKMİŞ", "b-late"
+                        late_cnt += 1
+                    else:
+                        durum, cls = "KISMİ ÖDENDİ", "b-part"
+                else:
+                    if overdue:
+                        durum, cls = "GECİKMİŞ", "b-late"
+                        late_cnt += 1
+                    else:
+                        durum, cls = "BEKLİYOR", "b-wait"
+                rec = dict(item, ad=item["ad"] or e["ad"], odenen=odn, kalan=kal,
+                           durum=durum, cls=cls, overdue=overdue)
+                plan.append(rec)
+                res["taksit_by_row"][item["rn"]] = rec
+                tot_t += tut
+                tot_o += odn
+                tot_k += kal
+            e["taksit_plan"] = plan
+            e["taksit_ozet"] = {
+                "adet": len(plan),
+                "odenen_adet": paid_cnt,
+                "geciken": late_cnt,
+                "toplam": tot_t,
+                "odenen": tot_o,
+                "kalan": tot_k,
+                "onceki": baseline,
+            }
     res["kalan"] = res["borc"] - res["iptal"] - res["odeme"]
     return res
 
@@ -184,6 +285,12 @@ def prefill(tb, values, args, today):
         values[c["ad"]] = args.get("ad")
     if "tarih" in c and not values[c["tarih"]]:
         values[c["tarih"]] = today
+    if "tutar" in c and args.get("tutar") and not values[c["tutar"]]:
+        values[c["tutar"]] = args.get("tutar")
+    if args.get("aciklama"):
+        j = sheets.col_find(tb["header"], "aciklama")
+        if j is not None and not values[j]:
+            values[j] = args.get("aciklama")
     return values
 
 
